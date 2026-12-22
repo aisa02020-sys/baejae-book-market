@@ -33,18 +33,33 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() 
 const nowIso = () => new Date().toISOString();
 const fieldOf = (form, name) => form.elements.namedItem(name);
 
-/* ---------- 사용자 (닉네임 기반 간이 구분) ---------- */
+/* ---------- 사용자 프로필 (온보딩에서 입력, localStorage 저장) ----------
+   Supabase 연결 시에는 온보딩의 이메일 인증 단계만 실제 인증(Supabase Auth)으로
+   교체하면 되고, 프로필 필드(nickname/dept/gradeYear/interests)는 그대로 쓴다. */
+const ACTOR_DEFAULTS = {
+  nickname: "", verified: false, email: "",
+  dept: "", gradeYear: "", interests: [],
+  onboarded: false, guest: false,
+};
 function loadActor() {
   try {
     const saved = JSON.parse(localStorage.getItem("bbm_actor") || "null");
-    if (saved && saved.id) return saved;
+    if (saved && saved.id) return { ...ACTOR_DEFAULTS, ...saved, interests: Array.isArray(saved.interests) ? saved.interests : [] };
   } catch (_) {}
-  const actor = { id: uid(), nickname: "배재학생" + Math.floor(100 + Math.random() * 900), verified: false, email: "" };
+  const actor = { id: uid(), ...ACTOR_DEFAULTS, nickname: "배재학생" + Math.floor(100 + Math.random() * 900) };
   localStorage.setItem("bbm_actor", JSON.stringify(actor));
   return actor;
 }
 let actor = loadActor();
 function saveActor() { localStorage.setItem("bbm_actor", JSON.stringify(actor)); }
+/* 거래 상대에게 보이는 한 줄: "식품영양학과 3학년" (이메일·실명은 안 보임) */
+function profileMeta(a = actor) {
+  return [a.dept, a.gradeYear].filter(Boolean).join(" ");
+}
+function sellerMetaOf(l) {
+  if (l.seller_id === actor.id) return profileMeta();
+  return [l.seller_dept, l.seller_grade].filter(Boolean).join(" ");
+}
 
 /* ---------- 데이터 계층 ---------- */
 const cfg = window.APP_CONFIG || {};
@@ -59,22 +74,23 @@ const sellChoice = { category: "전공", grade: "상", place: PLACES[0] };
 
 function seedDemo() {
   const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
-  const mk = (course, title, edition, grade, cond, price, listPrice, cat, seller, rating, h) => ({
+  const mk = (course, title, edition, grade, cond, price, listPrice, cat, seller, rating, h, dept, gradeYear) => ({
     id: uid(), category: cat, course, title, edition, grade, conditions: cond,
     description: "", price, list_price: listPrice, place: PLACES[0],
     seller_id: "demo-" + seller, seller_nickname: seller, seller_verified: true, seller_rating: rating,
+    seller_dept: dept || "", seller_grade: gradeYear || "",
     status: "available", created_at: hoursAgo(h),
   });
   return {
     listings: [
-      mk("식품유통론", "식품유통론", "3판", "상", ["한두 페이지 필기", "깨끗함"], 12000, 28000, "전공", "조리과선배", 4.8, 2),
-      mk("식품화학", "식품화학", "2판", "중", ["밑줄 있음", "페이지 찍힘"], 15000, 34000, "전공", "영양학과3학년", 4.6, 5),
-      mk("생애주기영양학", "생애주기영양학", "2024년판", "최상", ["깨끗함", "부록 있음"], 18000, 32000, "전공", "복수전공러", 5.0, 9),
-      mk("식생활관리", "식생활관리", "개정판", "상", ["형광펜 있음"], 10000, 24000, "전공", "배재맛집러", 4.7, 26),
-      mk("조리원리", "조리원리", "4판", "중", ["필기 있음", "표지 사용감"], 9000, 26000, "전공", "칼잡이", 4.5, 30),
-      mk("대학영어", "대학영어 리딩", "2025년판", "최상", ["깨끗함"], 8000, 21000, "교양", "교양수집가", 4.9, 50),
-      mk("심리학개론", "심리학의 이해", "5판", "상", ["한두 페이지 필기"], 11000, 25000, "교양", "마음읽기", 4.8, 74),
-      mk("컴퓨터활용", "컴퓨터활용능력 1급 필기", "2026년판", "하", ["필기 있음", "물자국/자국 있음", "페이지 찍힘"], 6000, 30000, "교양", "자격증사냥꾼", 4.3, 100),
+      mk("식품유통론", "식품유통론", "3판", "상", ["한두 페이지 필기", "깨끗함"], 12000, 28000, "전공", "조리과선배", 4.8, 2, "외식조리학과", "4학년"),
+      mk("식품화학", "식품화학", "2판", "중", ["밑줄 있음", "페이지 찍힘"], 15000, 34000, "전공", "영양학과3학년", 4.6, 5, "식품영양학과", "3학년"),
+      mk("생애주기영양학", "생애주기영양학", "2024년판", "최상", ["깨끗함", "부록 있음"], 18000, 32000, "전공", "복수전공러", 5.0, 9, "식품영양학과", "3학년"),
+      mk("식생활관리", "식생활관리", "개정판", "상", ["형광펜 있음"], 10000, 24000, "전공", "배재맛집러", 4.7, 26, "외식조리학과", "2학년"),
+      mk("조리원리", "조리원리", "4판", "중", ["필기 있음", "표지 사용감"], 9000, 26000, "전공", "칼잡이", 4.5, 30, "외식조리학과", "3학년"),
+      mk("대학영어", "대학영어 리딩", "2025년판", "최상", ["깨끗함"], 8000, 21000, "교양", "교양수집가", 4.9, 50, "경영학과", "4학년"),
+      mk("심리학개론", "심리학의 이해", "5판", "상", ["한두 페이지 필기"], 11000, 25000, "교양", "마음읽기", 4.8, 74, "심리상담학과", "3학년"),
+      mk("컴퓨터활용", "컴퓨터활용능력 1급 필기", "2026년판", "하", ["필기 있음", "물자국/자국 있음", "페이지 찍힘"], 6000, 30000, "교양", "자격증사냥꾼", 4.3, 100, "컴퓨터공학과", "2학년"),
     ],
     wants: [
       { id: uid(), course: "식품미생물학", title: "식품미생물학", max_price: 15000, note: "깨끗한 거면 바로 살게요", buyer_id: "demo-w1", buyer_nickname: "새내기", created_at: hoursAgo(3) },
@@ -218,7 +234,7 @@ function listingCard(l) {
         ${pct ? `<span class="discount">${pct}%</span>` : ""}
       </div>
       <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
-      <div class="seller-line">${l.seller_verified ? '<span class="verified">✓ 학교 인증</span>' : ""}<span>${esc(l.seller_nickname || "")}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}</span></div>
+      <div class="seller-line">${l.seller_verified ? '<span class="verified">✓ 학교 인증</span>' : ""}<span>${esc(l.seller_nickname || "")}${sellerMetaOf(l) ? " · " + esc(sellerMetaOf(l)) : ""}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}</span></div>
     </div>
   </article>`;
 }
@@ -262,7 +278,7 @@ function renderWants() {
     <span class="status-pill wait">구해요</span>
     <h3>${esc(w.title)}</h3>
     <p class="meta-line">${esc(w.course)} / 희망가 ${w.max_price ? won(w.max_price) + " 이하" : "협의"}</p>
-    <p class="meta-line">${esc(w.buyer_nickname)} / ${timeLabel(w.created_at)}</p>
+    <p class="meta-line">${esc(w.buyer_nickname)}${w.buyer_meta ? " · " + esc(w.buyer_meta) : ""} / ${timeLabel(w.created_at)}</p>
     ${w.note ? `<p class="small-text">“${esc(w.note)}”</p>` : ""}
     <div class="card-actions">
       <button class="secondary-btn" data-want-sell="${w.id}" type="button">이 책 팔기</button>
@@ -322,7 +338,15 @@ function renderFavorites() {
   $("#emptyFavorites").classList.toggle("hidden", arr.length > 0);
 }
 function renderProfileBtn() {
-  $("#profileBtn").textContent = actor.nickname + (actor.verified ? " ✓" : "");
+  $("#profileBtn").textContent = actor.onboarded
+    ? actor.nickname + (actor.verified ? " ✓" : "")
+    : "게스트 · 시작하기";
+  const sellLine = $("#sellSellerLine");
+  if (sellLine) {
+    sellLine.innerHTML = actor.onboarded
+      ? `<span>판매자로 표시돼요:</span><strong>${esc(actor.nickname)}</strong>${profileMeta() ? `<span>· ${esc(profileMeta())}</span>` : ""}${actor.verified ? '<span class="verified">✓ 학교 인증</span>' : ""}`
+      : `<span>게스트로 둘러보는 중이에요. 매물을 올리려면 학교 인증부터 해주세요.</span>`;
+  }
   const mode = $("#modeLabel");
   mode.textContent = useSupabase
     ? "● 실시간 공유 모드 — 친구들과 매물이 공유돼요"
@@ -414,7 +438,7 @@ function openListing(id) {
       <div>
         <strong>${esc(l.seller_nickname || "")}</strong>
         ${l.seller_verified ? '<span class="verified">학교 이메일 인증</span>' : ""}
-        <div class="meta-line">${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}</div>
+        <div class="meta-line">${sellerMetaOf(l) ? esc(sellerMetaOf(l)) + " · " : ""}${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}</div>
       </div>
     </div></div>
     <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청이 수락되면 거래방에서만 판매자 계좌를 안내해요. 직접 이체하고 판매자가 확인하면 지정 장소에 책을 놔두고 사진을 올려요. 플랫폼은 돈을 보관하지 않으니, 학교 인증과 후기를 확인하고 이체하세요.</div>
@@ -430,6 +454,7 @@ function openListing(id) {
 
 /* ---------- 구매 신청 / 가격 제안 ---------- */
 function openBuyForm(id) {
+  if (!requireOnboarded("구매 신청")) return;
   const l = listings.find((x) => x.id === id);
   if (!l) return;
   const offers = [l.price, Math.round(l.price * 0.9 / 500) * 500, Math.round(l.price * 0.8 / 500) * 500]
@@ -467,6 +492,8 @@ function openBuyForm(id) {
         listing_id: l.id, listing_title: l.title,
         buyer_id: actor.id, buyer_nickname: actor.nickname,
         seller_id: l.seller_id, seller_nickname: l.seller_nickname,
+        /* schema.sql에 메타 컬럼이 없어 Supabase 모드에서는 보내지 않는다 (데모 모드에서만 저장) */
+        ...(useSupabase ? {} : { buyer_meta: profileMeta(), seller_meta: sellerMetaOf(l) }),
         offer_price: Number(fd.get("offerPrice")) || l.price,
         status: "requested", place: l.place || PLACES[0],
       });
@@ -569,7 +596,8 @@ function openTrade(id) {
     <div>
       <span class="status-pill ${pillCls}">${STATUS_LABEL[r.status] || r.status}</span>
       <h2 style="margin:8px 0 4px;font-size:21px;font-weight:800">${esc(r.listing_title || "책")}</h2>
-      <p class="meta-line">${isBuyer ? "구매" : "판매"} / 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)}</p>
+      <p class="meta-line">${isBuyer ? "구매" : "판매"} / 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)}${(isBuyer ? r.seller_meta : r.buyer_meta) ? " · " + esc(isBuyer ? r.seller_meta : r.buyer_meta) : ""}</p>
+      <p class="meta-line">내 프로필 ${esc(actor.nickname)}${profileMeta() ? " · " + esc(profileMeta()) : ""}${actor.verified ? ' · <span class="verified">✓ 학교 인증</span>' : ""}</p>
     <p class="meta-line">${won(r.offer_price)} / 지정 장소 ${esc(r.place || "협의")}</p>
     </div>
     ${r.drop_note || r.drop_time ? `<div class="notice safe"><strong>놔두기 정보:</strong> ${esc(r.place || "")} ${r.drop_time ? "· " + esc(r.drop_time) : ""}${r.drop_note ? "<br>" + esc(r.drop_note) : ""}${r.drop_photo ? `<img class="photo-preview" src="${esc(r.drop_photo)}" alt="놔두기 사진 인증" />` : ""}</div>` : ""}
@@ -721,6 +749,7 @@ function openDropForm(r) {
 
 /* ---------- 구해요 / 프로필 ---------- */
 function openWantForm(prefill) {
+  if (!requireOnboarded("구해요 올리기")) return;
   openSheet("구해요 올리기", `<form id="wantForm" class="form-card">
     <label class="field">강의명 <em class="req">필수</em>
       <input name="course" required value="${esc(prefill?.course || "")}" placeholder="예: 식품미생물학" /></label>
@@ -742,6 +771,7 @@ function openWantForm(prefill) {
         course: String(fd.get("course")).trim(), title: String(fd.get("title")).trim(),
         max_price: Number(fd.get("maxPrice")) || null, note: String(fd.get("note") || "").trim(),
         buyer_id: actor.id, buyer_nickname: actor.nickname,
+        ...(useSupabase ? {} : { buyer_meta: profileMeta() }),
       });
       if (useSupabase) wants.unshift(row);
       toast("구해요를 올렸어요");
@@ -749,43 +779,327 @@ function openWantForm(prefill) {
     } catch (err) { console.error(err); toast("등록에 실패했어요"); setBusy(btn, false); }
   });
 }
+const OB_DEPTS = ["식품영양학과", "외식조리학과", "경영학과", "간호학과", "컴퓨터공학과", "소프트웨어공학부", "관광경영학과", "행정학과", "심리상담학과", "유아교육과", "기타 학과"];
+const OB_GRADES = ["1학년", "2학년", "3학년", "4학년", "대학원"];
 function openProfile() {
   const mine = myRequests();
   const done = mine.filter((r) => r.status === "completed").length;
+  const deptOptions = ['<option value="">학과를 골라주세요</option>']
+    .concat(OB_DEPTS.map((d) => `<option ${actor.dept === d ? "selected" : ""}>${esc(d)}</option>`)).join("");
+  const gradeOptions = ['<option value="">학년을 골라주세요</option>']
+    .concat(OB_GRADES.map((g) => `<option ${actor.gradeYear === g ? "selected" : ""}>${esc(g)}</option>`)).join("");
   openSheet("내 정보", `<form id="profileForm" class="form-card">
     <div class="seller-row">
-      <div class="avatar">${esc(actor.nickname.slice(0, 1))}</div>
+      <div class="avatar">${esc((actor.nickname || "?").slice(0, 1))}</div>
       <div>
-        <strong>${esc(actor.nickname)}</strong>
-        ${actor.verified ? '<span class="verified">학교 이메일 인증</span>' : ""}
-        <div class="meta-line">완료한 거래 ${done}건 · 찜 ${favorites.size}권</div>
+        <strong>${esc(actor.onboarded ? actor.nickname : "게스트")}</strong>
+        ${actor.verified ? '<span class="verified">✓ 학교 인증</span>' : ""}
+        <div class="meta-line">${actor.onboarded
+          ? `${profileMeta() ? esc(profileMeta()) + " · " : ""}완료한 거래 ${done}건 · 찜 ${favorites.size}권`
+          : "둘러보기 중이에요. 거래하려면 학교 인증부터 해주세요."}</div>
+        ${actor.interests.length ? `<div class="meta-line">관심: ${esc(actor.interests.join(", "))}</div>` : ""}
+        ${actor.email ? `<div class="meta-line">${esc(actor.email)} (상대에게는 안 보여요)</div>` : ""}
       </div>
     </div>
+    ${actor.onboarded ? "" : `<button class="primary-btn full" id="startOnboardingBtn" type="button">학교 이메일로 시작하기</button>`}
     <label class="field">닉네임
       <input name="nickname" required maxlength="20" value="${esc(actor.nickname)}" /></label>
-    <p class="form-note">지금은 닉네임 기반 간이 구분이에요. 같은 브라우저에서는 같은 사람으로 인식돼요. 실제 로그인은 추후 연동 예정이에요. 계좌번호는 프로필에 저장하지 않고, 수락된 거래방에서만 안내해요.</p>
-    <label class="field">학교 이메일 (모의 인증)
-      <input name="email" type="email" placeholder="name@pcu.ac.kr" value="${esc(actor.email || "")}" />
-      <small class="field-hint">인증하면 매물에 학교인증 배지가 붙어 신뢰도가 올라가요.</small>
-    </label>
-    ${actor.verified ? `<p class="form-note" style="background:var(--green-soft);color:#054f31">학교 이메일 인증 완료 배지가 표시 중이에요 (모의).</p>` : ""}
+    <div class="form-grid">
+      <label class="field">학과
+        <select name="dept">${deptOptions}</select></label>
+      <label class="field">학년
+        <select name="gradeYear">${gradeOptions}</select></label>
+    </div>
+    <p class="form-note">닉네임과 학과·학년만 거래 상대에게 보여요. 이메일과 실명은 공개되지 않아요. 계좌번호는 프로필에 저장하지 않고, 수락된 거래방에서만 안내해요.</p>
     <button class="primary-btn full" type="submit">저장</button>
-    <button class="secondary-btn" id="verifyBtn" type="button">학교 이메일 인증하기 (모의)</button>
     <p class="small-text">현재 모드: ${useSupabase ? "Supabase 실시간 공유" : "데모 (localStorage, 친구와 공유 안 됨)"}<br>돈은 거래방에서 안내받은 계좌로 직접 이체해요. 플랫폼은 돈을 보관하지 않아요.</p>
   </form>`);
+  const startBtn = $("#startOnboardingBtn");
+  if (startBtn) startBtn.addEventListener("click", () => { closeSheet(); showOnboarding(); });
   $("#profileForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     actor.nickname = String(fd.get("nickname")).trim() || actor.nickname;
-    actor.email = String(fd.get("email") || "").trim();
+    actor.dept = String(fd.get("dept") || "");
+    actor.gradeYear = String(fd.get("gradeYear") || "");
     saveActor(); renderAll(); toast("저장했어요"); closeSheet();
   });
-  $("#verifyBtn").addEventListener("click", () => {
-    const email = fieldOf($("#profileForm"), "email").value.trim();
-    if (!email.endsWith("@pcu.ac.kr")) { toast("@pcu.ac.kr 이메일로 인증할 수 있어요 (모의)"); return; }
-    actor.email = email; actor.verified = true; saveActor(); renderAll();
-    toast("학교 이메일 인증 완료 (모의)"); openProfile();
+}
+
+
+/* ---------- 첫 방문 온보딩 ----------
+   학교 이메일 → 인증번호(데모) → 닉네임·학과·학년 → 관심 강의 → 완료.
+   완료하면 actor.onboarded=true로 저장돼 다음 방문부터 안 뜬다.
+   둘러보기(게스트)로 건너뛰면 actor.guest=true로 저장돼 역시 다시 안 뜨고,
+   구매 신청/책 팔기/구해요를 누를 때 온보딩이 다시 열린다.
+   Supabase 연결 시 sendCode/verifyCode만 실제 이메일 인증으로 교체하면 된다. */
+const OB_ORDER = ["start", "email", "code", "profile", "interests", "done"];
+const OB_PROGRESS = {
+  start: ["시작하기", "", 0], email: ["학교 이메일", "1 / 5", 20],
+  code: ["인증번호", "2 / 5", 40], profile: ["프로필", "3 / 5", 60],
+  interests: ["관심 설정", "4 / 5", 80], done: ["완료", "5 / 5", 100],
+};
+const OB_INTEREST_DEPTS = ["식품영양학과", "외식조리학과", "경영학과", "간호학과", "컴퓨터공학과", "관광경영학과", "행정학과", "심리상담학과"];
+const OB_INTEREST_COURSES = ["식품유통론", "영양학개론", "조리원리", "마케팅원론", "해부생리학", "자료구조", "교양 필수", "토익·자격증"];
+let obState = { email: "", nick: "", dept: "", gradeYear: "", interests: [] };
+let obScreen = "start";
+let obResendTimer = null;
+
+function requireOnboarded(actionLabel) {
+  if (actor.onboarded) return true;
+  toast(`${actionLabel} 전에 학교 인증부터 해주세요`);
+  showOnboarding();
+  return false;
+}
+function obShow(name) {
+  obScreen = name;
+  $$(".ob-screen").forEach((el) => el.classList.toggle("active", el.dataset.obScreen === name));
+  const [label, count, pct] = OB_PROGRESS[name];
+  $("#obProgressLabel").textContent = label;
+  $("#obProgressCount").textContent = count;
+  $("#obProgressFill").style.width = pct + "%";
+  $("#onboarding").scrollTop = 0;
+  const first = $(`[data-ob-screen="${name}"] input, [data-ob-screen="${name}"] select`);
+  if (first && name !== "done") { try { first.focus({ preventScroll: true }); } catch (_) {} }
+}
+function showOnboarding() {
+  obState = {
+    email: actor.email || "", nick: actor.onboarded ? actor.nickname : "",
+    dept: actor.dept || "", gradeYear: actor.gradeYear || "",
+    interests: [...actor.interests],
+  };
+  $("#obEmailInput").value = obState.email;
+  $("#obNickInput").value = obState.nick;
+  $("#obDeptSelect").value = obState.dept;
+  $$("#obGradeRow .choice").forEach((b) => {
+    const on = b.dataset.obGrade === obState.gradeYear;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", on ? "true" : "false");
   });
+  $$(".ob-chip").forEach((c) => {
+    const on = obState.interests.includes(c.textContent);
+    c.classList.toggle("active", on);
+    c.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  obCheckEmail(false); obClearCode(); obCheckProfile(); obRenderInterests();
+  $("#onboarding").classList.remove("hidden");
+  document.body.classList.add("ob-open");
+  obShow("start");
+}
+function hideOnboarding() {
+  $("#onboarding").classList.add("hidden");
+  document.body.classList.remove("ob-open");
+  if (obResendTimer) { clearInterval(obResendTimer); obResendTimer = null; }
+}
+function obGuest() {
+  actor.guest = true;
+  saveActor(); hideOnboarding(); renderAll(); switchTab("market");
+  toast("둘러보기 모드예요. 거래할 때 학교 인증하면 돼요");
+}
+/* 이메일 단계 — Supabase 연결 시 이 두 함수만 실제 인증으로 교체 */
+function obSendCode(email) { /* 데모: 실제 메일은 안 감 */ return Promise.resolve(); }
+function obVerifyCode(email, code) { /* 데모: 아무 6자리나 통과 */ return Promise.resolve(/^\d{6}$/.test(code)); }
+function obCheckEmail(showMsg) {
+  const input = $("#obEmailInput"), msg = $("#obEmailMsg");
+  const v = input.value.trim().toLowerCase();
+  const ok = /^[^\s@]+@pcu\.ac\.kr$/.test(v);
+  input.classList.toggle("invalid", Boolean(v) && !ok);
+  input.classList.toggle("valid", ok);
+  $("#obEmailNext").disabled = !ok;
+  if (ok) { msg.textContent = "✓ 배재대 이메일이 맞아요."; msg.className = "ob-msg ok"; }
+  else if (!v) { msg.textContent = showMsg ? "학교 이메일을 적어주세요." : ""; msg.className = "ob-msg err"; }
+  else if (v.includes("@") && !/@pcu\.ac\.kr$/.test(v)) {
+    msg.textContent = "@pcu.ac.kr 이메일만 쓸 수 있어요. 학교 웹메일 주소를 확인해주세요.";
+    msg.className = "ob-msg err";
+  } else {
+    msg.textContent = "이메일 형식이 맞는지 확인해주세요. 예: hong@pcu.ac.kr";
+    msg.className = "ob-msg err";
+  }
+  return ok;
+}
+function obCodeInputs() { return $$("#obCodeRow input"); }
+function obCheckCode() {
+  const v = obCodeInputs().map((i) => i.value).join("");
+  const ok = /^\d{6}$/.test(v);
+  $("#obCodeNext").disabled = !ok;
+  const msg = $("#obCodeMsg");
+  msg.textContent = ok ? "✓ 여섯 자리 다 적었어요. (데모라 아무 번호나 통과해요)"
+    : v.length ? `${v.length} / 6자리 입력했어요.` : "";
+  msg.className = "ob-msg" + (ok ? " ok" : "");
+  return ok;
+}
+function obClearCode() {
+  obCodeInputs().forEach((i) => { i.value = ""; i.classList.remove("invalid"); });
+  obCheckCode();
+}
+function obStartResendTimer() {
+  let left = 30;
+  const btn = $("#obResendBtn"), timer = $("#obResendTimer");
+  btn.disabled = true;
+  timer.textContent = `(${left}초 뒤 가능)`;
+  if (obResendTimer) clearInterval(obResendTimer);
+  obResendTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(obResendTimer); obResendTimer = null;
+      btn.disabled = false; timer.textContent = "";
+    } else timer.textContent = `(${left}초 뒤 가능)`;
+  }, 1000);
+}
+function obCheckProfile() {
+  const nick = $("#obNickInput").value.trim();
+  const dept = $("#obDeptSelect").value;
+  $("#obNickCount").textContent = `${nick.length}/10`;
+  const nickOk = nick.length >= 2 && nick.length <= 10;
+  const nickInput = $("#obNickInput"), nickMsg = $("#obNickMsg");
+  nickInput.classList.toggle("invalid", Boolean(nick) && !nickOk);
+  nickInput.classList.toggle("valid", nickOk);
+  if (!nick) nickMsg.textContent = "";
+  else if (nick.length < 2) { nickMsg.textContent = "닉네임은 2자 이상으로 적어주세요."; nickMsg.className = "ob-msg err"; }
+  else if (nick.length > 10) { nickMsg.textContent = `닉네임은 10자까지 쓸 수 있어요. ${nick.length - 10}자 줄여주세요.`; nickMsg.className = "ob-msg err"; }
+  else { nickMsg.textContent = "✓ 쓸 수 있는 닉네임이에요."; nickMsg.className = "ob-msg ok"; }
+  const ok = nickOk && Boolean(dept) && Boolean(obState.gradeYear);
+  $("#obProfileNext").disabled = !ok;
+  const msg = $("#obProfileMsg");
+  if (ok || !nickOk) msg.textContent = "";
+  else {
+    msg.textContent = !dept && !obState.gradeYear ? "학과와 학년을 골라주세요."
+      : !dept ? "학과를 골라주세요." : "학년을 골라주세요.";
+    msg.className = "ob-msg err";
+  }
+  $("#obTrustName").textContent = nick || "닉네임";
+  $("#obTrustAvatar").textContent = nick ? nick.charAt(0) : "?";
+  $("#obTrustMeta").textContent = `${dept || "학과"} ${obState.gradeYear || "학년"}`;
+  return ok;
+}
+function obRenderInterests() {
+  const n = obState.interests.length;
+  $("#obInterestMsg").textContent = n ? `${n}개 골랐어요: ${obState.interests.join(", ")}` : "";
+  $("#obInterestNext").textContent = n ? `다 골랐어요 (${n}개)` : "다 골랐어요";
+}
+function obFinish() {
+  actor = {
+    ...actor,
+    nickname: obState.nick, email: obState.email,
+    dept: obState.dept, gradeYear: obState.gradeYear,
+    interests: [...obState.interests],
+    verified: true, onboarded: true, guest: false,
+  };
+  saveActor(); renderAll();
+  $("#obCardName").textContent = actor.nickname;
+  $("#obCardMeta").textContent = profileMeta();
+  $("#obCardEmail").textContent = `인증한 이메일: ${actor.email} (상대에게는 안 보여요)`;
+  $("#obCardInterests").innerHTML = actor.interests.length
+    ? actor.interests.map((label) => `<span>${esc(label)}</span>`).join("")
+    : "<span>관심 설정은 나중에 해도 돼요</span>";
+  obShow("done");
+}
+function initOnboarding() {
+  const buildChips = (elId, options) => {
+    const wrap = document.getElementById(elId);
+    options.forEach((label) => {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "ob-chip"; btn.textContent = label;
+      btn.setAttribute("aria-pressed", "false");
+      btn.addEventListener("click", () => {
+        const on = btn.classList.toggle("active");
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        const i = obState.interests.indexOf(label);
+        if (on && i < 0) obState.interests.push(label);
+        if (!on && i > -1) obState.interests.splice(i, 1);
+        obRenderInterests();
+      });
+      wrap.appendChild(btn);
+    });
+  };
+  buildChips("obDeptChips", OB_INTEREST_DEPTS);
+  buildChips("obCourseChips", OB_INTEREST_COURSES);
+
+  $("#obStartBtn").addEventListener("click", () => obShow("email"));
+  $$("[data-ob-guest]").forEach((b) => b.addEventListener("click", obGuest));
+  $$("[data-ob-back]").forEach((b) => b.addEventListener("click", () => {
+    const idx = OB_ORDER.indexOf(obScreen);
+    if (idx > 0) obShow(OB_ORDER[idx - 1]);
+  }));
+
+  const emailInput = $("#obEmailInput");
+  emailInput.addEventListener("input", () => obCheckEmail(false));
+  emailInput.addEventListener("blur", () => obCheckEmail(true));
+  emailInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#obEmailNext").disabled) $("#obEmailNext").click(); });
+  $("#obEmailNext").addEventListener("click", async () => {
+    if (!obCheckEmail(true)) return;
+    obState.email = emailInput.value.trim().toLowerCase();
+    $("#obCodeEmailEcho").textContent = obState.email;
+    await obSendCode(obState.email);
+    obClearCode(); obStartResendTimer();
+    obShow("code");
+  });
+
+  obCodeInputs().forEach((input, idx) => {
+    input.addEventListener("input", () => {
+      input.value = input.value.replace(/\D/g, "").slice(0, 1);
+      input.classList.remove("invalid");
+      if (input.value && idx < 5) obCodeInputs()[idx + 1].focus();
+      obCheckCode();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace" && !input.value && idx > 0) obCodeInputs()[idx - 1].focus();
+      if (e.key === "Enter" && !$("#obCodeNext").disabled) $("#obCodeNext").click();
+    });
+    input.addEventListener("paste", (e) => {
+      e.preventDefault();
+      const text = ((e.clipboardData || window.clipboardData).getData("text") || "").replace(/\D/g, "").slice(0, 6);
+      text.split("").forEach((ch, i) => { if (obCodeInputs()[i]) obCodeInputs()[i].value = ch; });
+      obCodeInputs()[Math.min(text.length, 5)].focus();
+      obCheckCode();
+    });
+  });
+  $("#obResendBtn").addEventListener("click", async () => {
+    await obSendCode(obState.email);
+    const msg = $("#obCodeMsg");
+    msg.textContent = "데모라 실제로 다시 보내지는 않았어요. 아무 6자리나 넣어보세요.";
+    msg.className = "ob-msg ok";
+    obStartResendTimer();
+  });
+  $("#obCodeNext").addEventListener("click", async () => {
+    const code = obCodeInputs().map((i) => i.value).join("");
+    if (!obCheckCode() || !(await obVerifyCode(obState.email, code))) {
+      obCodeInputs().forEach((i) => { if (!i.value) i.classList.add("invalid"); });
+      const msg = $("#obCodeMsg");
+      msg.textContent = "숫자 6자리를 모두 입력해주세요.";
+      msg.className = "ob-msg err";
+      return;
+    }
+    obShow("profile");
+  });
+
+  $("#obNickInput").addEventListener("input", obCheckProfile);
+  $("#obDeptSelect").addEventListener("change", obCheckProfile);
+  $$("#obGradeRow .choice").forEach((btn) => btn.addEventListener("click", () => {
+    obState.gradeYear = btn.dataset.obGrade;
+    $$("#obGradeRow .choice").forEach((x) => {
+      const on = x === btn;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    obCheckProfile();
+  }));
+  $("#obProfileNext").addEventListener("click", () => {
+    if (!obCheckProfile()) return;
+    obState.nick = $("#obNickInput").value.trim();
+    obState.dept = $("#obDeptSelect").value;
+    obShow("interests");
+  });
+
+  $("#obInterestNext").addEventListener("click", obFinish);
+  $("#obInterestSkip").addEventListener("click", () => { obState.interests = []; obFinish(); });
+  $("#obHomeBtn").addEventListener("click", () => {
+    hideOnboarding(); switchTab("market");
+    toast(`${actor.nickname}님, 환영해요`);
+  });
+
+  /* 첫 방문(온보딩 미완료 + 둘러보기 선택 안 함)이면 온보딩부터 보여준다 */
+  if (!actor.onboarded && !actor.guest) showOnboarding();
 }
 
 /* ---------- 탭 / 이벤트 ---------- */
@@ -916,6 +1230,7 @@ function initEvents() {
 
   sellForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (!requireOnboarded("책 팔기")) return;
     const required = ["course", "title", "edition", "price"];
     const missing = required.filter((n) => !String(fieldOf(sellForm, n).value).trim());
     required.forEach((n) => fieldOf(sellForm, n).classList.toggle("invalid", missing.includes(n)));
@@ -943,6 +1258,7 @@ function initEvents() {
         price: Number(fd.get("price")) || 0, list_price: Number(fd.get("listPrice")) || null,
         place: sellChoice.place, seller_id: actor.id, seller_nickname: actor.nickname,
         seller_verified: actor.verified, seller_rating: null, status: "available",
+        ...(useSupabase ? {} : { seller_dept: actor.dept, seller_grade: actor.gradeYear }),
         /* schema.sql에 사진 컬럼이 없어 Supabase 모드에서는 보내지 않는다 (데모 모드에서만 저장) */
         ...(useSupabase || !photoUrl ? {} : { photo_url: photoUrl }),
       });
@@ -966,6 +1282,7 @@ function initEvents() {
 
 (async function init() {
   initEvents();
+  initOnboarding();
   renderProfileBtn();
   $("#listingList").innerHTML = `<p class="small-text" style="padding:24px 4px">매물을 불러오는 중…</p>`;
   await refresh(true);
