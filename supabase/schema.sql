@@ -224,3 +224,8 @@ begin
     execute format('create policy "%s all" on public.%I for all using (true) with check (true)', t, t);
   end loop;
 end $$;
+
+-- API 접근 권한 (publishable/anon 키로 읽고 쓰기)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;

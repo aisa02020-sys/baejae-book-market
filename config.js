@@ -11,6 +11,6 @@
 // 자세한 순서는 README.md 를 보세요.
 // ============================================================
 window.APP_CONFIG = {
-  supabaseUrl: "",      // 예: "https://abcdefgh.supabase.co"
-  supabaseAnonKey: "",  // 예: "eyJhbGciOi..."
+  supabaseUrl: "https://kellpjxhmgfroybqfays.supabase.co",      // 예: "https://abcdefgh.supabase.co"
+  supabaseAnonKey: "sb_publishable_WKXwmOhMHQQZwMJTR_iNOQ_WolGMUGZ",  // 예: "eyJhbGciOi..."
 };
