@@ -1,12 +1,32 @@
 -- ============================================================
--- 배재대 전공책 장터 — Supabase 스키마
+-- 배재북장 — Supabase 스키마
 -- 사용법: Supabase 대시보드 → SQL Editor → 이 파일 전체 붙여넣기 → Run
--- 주의: 지금은 닉네임 기반 프로토타입이라 anon 키로 읽기/쓰기를 허용합니다.
---       실제 서비스로 키울 때는 Supabase Auth(로그인)를 붙이고
---       아래 정책을 "본인 행만 수정"으로 조여야 합니다.
+-- 이미 예전 스키마를 실행했어도 안전합니다 (없는 테이블/컬럼만 추가).
+--
+-- 인증: Authentication → Providers → Email 을 켜고,
+--       "Confirm email" 대신 이메일 OTP(6자리 코드)를 쓰려면
+--       Email Templates의 Magic Link 템플릿에 {{ .Token }} 을 넣으세요.
+--       자세한 순서는 README.md 참고.
+--
+-- 주의: 아래 RLS 정책은 친구들끼리 테스트하는 프로토타입용으로
+--       anon 키 읽기/쓰기를 허용합니다. 공개 서비스로 키울 때는
+--       auth.uid() 기준으로 "본인 행만 수정/삭제"로 조여야 합니다.
 -- ============================================================
 
 create extension if not exists pgcrypto;
+
+-- 프로필 (학교 이메일 인증 후 온보딩에서 입력)
+create table if not exists public.profiles (
+  id text primary key,              -- Supabase Auth user id
+  email text,
+  nickname text not null,
+  dept text default '',
+  grade_year text default '',
+  interests text[] not null default '{}',
+  verified boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
 
 -- 매물
 create table if not exists public.listings (
@@ -21,12 +41,19 @@ create table if not exists public.listings (
   price integer not null check (price >= 0),
   list_price integer check (list_price is null or list_price >= 0),
   place text default '학생회관 1층 로비',
+  photo_url text,                   -- 실물 사진 (압축된 data URL 또는 Storage URL)
+  cover_url text,                   -- 출판사 표지 이미지 URL (선택)
+  is_example boolean not null default false,
   seller_id text not null,
   seller_nickname text not null,
+  seller_dept text default '',
+  seller_grade text default '',
   seller_verified boolean not null default false,
   seller_rating numeric(2,1),
+  seller_trade_count integer not null default 0,
   status text not null default 'available' check (status in ('available','reserved','sold')),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 -- 구해요
@@ -36,29 +63,38 @@ create table if not exists public.wants (
   title text not null,
   max_price integer check (max_price is null or max_price >= 0),
   note text default '',
+  is_example boolean not null default false,
   buyer_id text not null,
   buyer_nickname text not null,
+  buyer_meta text default '',
   created_at timestamptz not null default now()
 );
 
--- 거래 신청 (구매 신청 / 가격 제안 / 안전결제 모의 흐름)
+-- 거래 신청 (직접 이체 흐름: requested→accepted→paid→dropped→completed)
 create table if not exists public.requests (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid references public.listings(id) on delete set null,
   listing_title text,
   buyer_id text not null,
   buyer_nickname text not null,
+  buyer_meta text default '',
   seller_id text not null,
   seller_nickname text not null,
+  seller_meta text default '',
   offer_price integer not null check (offer_price >= 0),
   status text not null default 'requested'
     check (status in ('requested','accepted','paid','dropped','completed','disputed','cancelled','refunded')),
   place text default '학생회관 1층 로비',
   drop_time text,
   drop_note text,
-  drop_photo text, -- 작은 사진의 data URL (프로토타입용). 실서비스에서는 Storage 사용 권장
+  drop_photo text,                  -- 놔두기 사진 인증 (필수, 압축 data URL)
   review_rating integer check (review_rating is null or review_rating between 1 and 5),
-  created_at timestamptz not null default now(),
+  review_text text default '',
+  accepted_at timestamptz,          -- 수락 시각 (이체 기한 12시간 기준)
+  paid_at timestamptz,
+  dropped_at timestamptz,           -- 놔두기 시각 (수령 기한 48시간 기준)
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),  -- 신청 시각 (수락 기한 24시간 기준)
   updated_at timestamptz not null default now()
 );
 
@@ -73,7 +109,7 @@ create table if not exists public.messages (
   created_at timestamptz not null default now()
 );
 
--- 찜 (현재 앱은 localStorage에 저장하지만, 로그인 연동 시 이 테이블 사용)
+-- 찜
 create table if not exists public.favorites (
   id uuid primary key default gen_random_uuid(),
   user_id text not null,
@@ -82,11 +118,69 @@ create table if not exists public.favorites (
   unique (user_id, listing_id)
 );
 
+-- 후기 (거래 완료 후 1~5점 + 내용)
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  request_id uuid references public.requests(id) on delete set null,
+  listing_id uuid references public.listings(id) on delete set null,
+  reviewer_id text not null,
+  seller_id text not null,
+  rating integer not null check (rating between 1 and 5),
+  body text default '',
+  created_at timestamptz not null default now()
+);
+
+-- 신고
+create table if not exists public.reports (
+  id uuid primary key default gen_random_uuid(),
+  listing_id uuid references public.listings(id) on delete set null,
+  reporter_id text not null,
+  seller_id text,
+  reason text not null,
+  detail text default '',
+  status text not null default 'open' check (status in ('open','resolved','dismissed')),
+  created_at timestamptz not null default now()
+);
+
+-- 알림 기록 (이메일 발송 큐 겸용: Edge Function이 읽어 발송 후 sent_at 기록)
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id text not null,
+  email text,
+  title text not null,
+  body text default '',
+  request_id uuid references public.requests(id) on delete set null,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+-- 예전 스키마에서 업그레이드하는 경우를 위한 컬럼 추가
+alter table public.listings add column if not exists photo_url text;
+alter table public.listings add column if not exists cover_url text;
+alter table public.listings add column if not exists is_example boolean not null default false;
+alter table public.listings add column if not exists seller_dept text default '';
+alter table public.listings add column if not exists seller_grade text default '';
+alter table public.listings add column if not exists seller_trade_count integer not null default 0;
+alter table public.listings add column if not exists updated_at timestamptz not null default now();
+alter table public.wants add column if not exists buyer_meta text default '';
+alter table public.wants add column if not exists is_example boolean not null default false;
+alter table public.requests add column if not exists buyer_meta text default '';
+alter table public.requests add column if not exists seller_meta text default '';
+alter table public.requests add column if not exists review_text text default '';
+alter table public.requests add column if not exists accepted_at timestamptz;
+alter table public.requests add column if not exists paid_at timestamptz;
+alter table public.requests add column if not exists dropped_at timestamptz;
+alter table public.requests add column if not exists completed_at timestamptz;
+
 create index if not exists listings_created_idx on public.listings (created_at desc);
 create index if not exists listings_course_idx on public.listings (course);
+create index if not exists listings_seller_idx on public.listings (seller_id);
 create index if not exists requests_buyer_idx on public.requests (buyer_id);
 create index if not exists requests_seller_idx on public.requests (seller_id);
+create index if not exists requests_status_idx on public.requests (status, created_at);
 create index if not exists messages_request_idx on public.messages (request_id, created_at);
+create index if not exists reviews_seller_idx on public.reviews (seller_id, created_at desc);
+create index if not exists notifications_unsent_idx on public.notifications (sent_at, created_at);
 
 -- updated_at 자동 갱신
 create or replace function public.touch_updated_at()
@@ -99,41 +193,34 @@ $$;
 drop trigger if exists requests_touch on public.requests;
 create trigger requests_touch before update on public.requests
   for each row execute function public.touch_updated_at();
+drop trigger if exists listings_touch on public.listings;
+create trigger listings_touch before update on public.listings
+  for each row execute function public.touch_updated_at();
+drop trigger if exists profiles_touch on public.profiles;
+create trigger profiles_touch before update on public.profiles
+  for each row execute function public.touch_updated_at();
 
 -- ------------------------------------------------------------
 -- RLS (Row Level Security)
--- 프로토타입: anon 키로 조회/등록/수정을 허용합니다.
--- 삭제는 막아 둡니다. 실서비스 전환 시 Auth 기반으로 교체하세요.
+-- 프로토타입: anon 키로 조회/등록/수정/삭제를 허용합니다.
+-- 실서비스 전환 시 auth.uid() = seller_id/buyer_id 조건으로 교체하세요.
 -- ------------------------------------------------------------
-alter table public.listings  enable row level security;
-alter table public.wants     enable row level security;
-alter table public.requests  enable row level security;
-alter table public.messages  enable row level security;
-alter table public.favorites enable row level security;
+alter table public.profiles      enable row level security;
+alter table public.listings      enable row level security;
+alter table public.wants         enable row level security;
+alter table public.requests      enable row level security;
+alter table public.messages      enable row level security;
+alter table public.favorites     enable row level security;
+alter table public.reviews       enable row level security;
+alter table public.reports       enable row level security;
+alter table public.notifications enable row level security;
 
-drop policy if exists "listings read"   on public.listings;
-drop policy if exists "listings insert" on public.listings;
-drop policy if exists "listings update" on public.listings;
-create policy "listings read"   on public.listings for select using (true);
-create policy "listings insert" on public.listings for insert with check (true);
-create policy "listings update" on public.listings for update using (true) with check (true);
-
-drop policy if exists "wants read"   on public.wants;
-drop policy if exists "wants insert" on public.wants;
-create policy "wants read"   on public.wants for select using (true);
-create policy "wants insert" on public.wants for insert with check (true);
-
-drop policy if exists "requests read"   on public.requests;
-drop policy if exists "requests insert" on public.requests;
-drop policy if exists "requests update" on public.requests;
-create policy "requests read"   on public.requests for select using (true);
-create policy "requests insert" on public.requests for insert with check (true);
-create policy "requests update" on public.requests for update using (true) with check (true);
-
-drop policy if exists "messages read"   on public.messages;
-drop policy if exists "messages insert" on public.messages;
-create policy "messages read"   on public.messages for select using (true);
-create policy "messages insert" on public.messages for insert with check (true);
-
-drop policy if exists "favorites all" on public.favorites;
-create policy "favorites all" on public.favorites for all using (true) with check (true);
+do $$
+declare t text;
+begin
+  foreach t in array array['profiles','listings','wants','requests','messages','favorites','reviews','reports','notifications']
+  loop
+    execute format('drop policy if exists "%s all" on public.%I', t, t);
+    execute format('create policy "%s all" on public.%I for all using (true) with check (true)', t, t);
+  end loop;
+end $$;

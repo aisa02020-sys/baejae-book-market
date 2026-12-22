@@ -418,3 +418,27 @@ body.ob-open{overflow:hidden}
   padding:10px;min-height:44px;width:100%}
 .ob-back-row{display:flex;align-items:center;gap:10px;margin-top:4px}
 .ob-back-label{font-size:13px;color:var(--muted);font-weight:700}
+
+/* 개선 반영: 예시 배지, 추천 매물, 관심 설정, 알림, 복사, 가격 가이드 */
+.example-badge{position:absolute;right:10px;bottom:10px;background:#fff3cd;color:#7a5b00;border:1px solid #e3c878;
+  font-size:11.5px;font-weight:900;padding:4px 8px;border-radius:4px;z-index:3}
+.pick-list{display:grid;gap:8px;margin-top:16px;position:relative;z-index:1}
+.pick-item{display:grid;gap:2px;text-align:left;background:rgba(242,236,221,.12);color:#f2ecdd;
+  border:1px solid rgba(242,236,221,.4);border-radius:8px;padding:11px 13px;font-size:13px}
+.pick-item strong{font-family:var(--serif);font-size:16px}
+.pick-course{font-size:11.5px;font-weight:800;color:#e8c87a}
+.interest-bar{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.interest-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px}
+.interest-head span{color:var(--muted)}
+.interest-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.interest-chips .ob-chip{min-height:38px;padding:8px 12px;font-size:12.5px}
+.notify-btn{position:relative}
+.price-guide{font-size:12.5px;color:var(--green);font-weight:700;margin:0;line-height:1.6}
+.copy-btn{margin-top:8px;border:1px solid currentColor;background:transparent;color:inherit;
+  border-radius:999px;padding:7px 12px;font-size:12px;font-weight:800;min-height:36px}
+.mini-btn{border:1px solid var(--line2);background:var(--card);border-radius:999px;padding:7px 11px;
+  font-size:12px;font-weight:800;color:var(--body);min-height:36px}
+.mini-btn.danger{color:var(--accent);border-color:var(--accent)}
+.row-btns{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.info-card.unread{border-color:var(--accent)}
+.review-row button.active{background:var(--gold);color:#fff;border-color:var(--gold)}
