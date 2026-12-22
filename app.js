@@ -5,7 +5,7 @@
 
 const CONDITIONS = ["깨끗함", "필기 있음", "한두 페이지 필기", "밑줄 있음", "형광펜 있음", "페이지 찍힘", "물자국/자국 있음", "표지 사용감", "부록 있음", "부록 없음"];
 const PLACES = ["학생회관 1층 로비", "도서관 입구", "정문 경비실 앞", "기숙사 로비", "협의"];
-const COVER_COLORS = ["#0e7a5f", "#1d4ed8", "#067647", "#7c3aed", "#be185d", "#0e7490", "#b45309", "#334155"];
+const COVER_COLORS = ["#167a7a", "#c99700", "#c7432f", "#68783a", "#6d466e", "#17233b", "#8a5a2b", "#315f7d"];
 const STATUS_LABEL = {
   requested: "구매 신청", accepted: "수락됨 · 결제 대기", paid: "안전결제 보관 중",
   dropped: "놔두기 완료 · 수령 대기", completed: "거래 완료",
@@ -180,9 +180,10 @@ function listingCard(l) {
     <div class="listing-main">
       <div class="listing-top">
         <div>
-          <div class="course-label">${esc(l.category)} · ${esc(l.course)}</div>
+          <div><span class="course-label">${esc(l.course)}</span> <span class="tag">${esc(l.category)}</span></div>
           <div class="listing-title">${esc(l.title)}</div>
-          <div class="meta-line">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")} · ${esc(l.seller_nickname || "")}${l.seller_verified ? ' <span class="verified">✓ 학교인증</span>' : ""} · ${timeLabel(l.created_at)}</div>
+          <div class="meta-line">${esc(l.edition || "")} / 상태 ${esc(l.grade || "-")}</div>
+          <div class="meta-line">${esc(l.seller_nickname || "")}${l.seller_verified ? ' <span class="verified">학교 인증</span>' : ""} / ${timeLabel(l.created_at)}</div>
         </div>
         <button class="fav-btn ${fav ? "on" : ""}" data-fav="${l.id}" type="button" aria-label="${fav ? "찜 해제" : "찜하기"}">${fav ? "♥" : "♡"}</button>
       </div>
@@ -217,12 +218,12 @@ function renderMarket() {
   const empty = $("#emptyMarket");
   empty.classList.toggle("hidden", arr.length > 0);
   if (!arr.length && query) {
-    empty.innerHTML = `<div class="empty-icon" aria-hidden="true">🔎</div>
+    empty.innerHTML = `<div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="empty-title">'${esc(query)}' 매물이 없어요</p>
       <p>구해요에 올려두면 가진 사람이 보고 팔 수 있어요.</p>
       <button class="primary-btn" data-want-from-search type="button">구해요 올리기</button>`;
   } else if (!arr.length) {
-    empty.innerHTML = `<div class="empty-icon" aria-hidden="true">📚</div>
+    empty.innerHTML = `<div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="empty-title">아직 매물이 없어요</p>
       <p>종강한 책부터 첫 매물로 올려보세요. 같은 강의를 듣는 후배가 바로 찾을 수 있어요.</p>
       <button class="primary-btn" data-go-sell type="button">책 팔기</button>`;
@@ -236,7 +237,8 @@ function renderWants() {
   $("#wantList").innerHTML = wants.map((w) => `<article class="want-card">
     <span class="status-pill wait">구해요</span>
     <h3>${esc(w.title)}</h3>
-    <p class="meta-line">${esc(w.course)} · 희망가 ${w.max_price ? won(w.max_price) + " 이하" : "협의"} · ${esc(w.buyer_nickname)} · ${timeLabel(w.created_at)}</p>
+    <p class="meta-line">${esc(w.course)} / 희망가 ${w.max_price ? won(w.max_price) + " 이하" : "협의"}</p>
+    <p class="meta-line">${esc(w.buyer_nickname)} / ${timeLabel(w.created_at)}</p>
     ${w.note ? `<p class="small-text">“${esc(w.note)}”</p>` : ""}
     <div class="card-actions">
       <button class="secondary-btn" data-want-sell="${w.id}" type="button">이 책 팔기</button>
@@ -275,7 +277,8 @@ function renderTrades() {
     return `<article class="trade-card">
       <span class="status-pill ${cls}">${STATUS_LABEL[r.status] || r.status}</span>
       <h3>${esc(r.listing_title || "책")}</h3>
-      <p class="meta-line">${role} · 상대 ${esc(other || "")} · ${won(r.offer_price)} · ${timeLabel(r.created_at)}</p>
+      <p class="meta-line">${role} / 상대 ${esc(other || "")}</p>
+      <p class="meta-line">${won(r.offer_price)} / ${timeLabel(r.created_at)}</p>
       ${todo ? `<p class="trade-todo">${esc(todo)}</p>` : ""}
       <div class="card-actions">
         <button class="primary-btn" data-open-trade="${r.id}" type="button">거래방 열기</button>
@@ -366,9 +369,9 @@ function openListing(id) {
       <span class="cover-title">${esc(l.title)}</span>
       <span>${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</span>
     </div>
-    <div class="course-label">${esc(l.category)} · ${esc(l.course)}</div>
+    <div><span class="course-label">${esc(l.course)}</span> <span class="tag">${esc(l.category)}</span></div>
     <h2>${esc(l.title)}</h2>
-    <p class="meta-line">${timeLabel(l.created_at)} 등록 · 희망 장소 ${esc(l.place || "협의")}</p>
+    <p class="meta-line">${timeLabel(l.created_at)} 등록 / 희망 장소 ${esc(l.place || "협의")}</p>
     <div class="tag-row">${conditionTags(l)}</div>
     ${l.description ? `<div class="info-card"><h3>판매자 설명</h3><p class="small-text" style="font-size:14.5px;color:var(--text)">“${esc(l.description)}”</p></div>` : ""}
     <div class="info-card"><h3>책 정보</h3>
@@ -382,11 +385,11 @@ function openListing(id) {
       <div class="avatar">${esc((l.seller_nickname || "?").slice(0, 1))}</div>
       <div>
         <strong>${esc(l.seller_nickname || "")}</strong>
-        ${l.seller_verified ? '<span class="verified"> ✓ 학교 이메일 인증</span>' : ""}
+        ${l.seller_verified ? '<span class="verified">학교 이메일 인증</span>' : ""}
         <div class="meta-line">${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}</div>
       </div>
     </div></div>
-    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청 → 판매자 수락 → 안전결제(모의, 돈은 플랫폼 보관) → 지정 장소 놔두기·사진 인증 → 수령 확인 후 정산. 책이 없으면 문제 알리기로 정산을 보류할 수 있어요.</div>
+    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매를 신청하고 판매자가 수락하면 안전결제(모의)로 돈을 보관해요. 판매자가 지정 장소에 책을 놔두고 사진을 올리고, 구매자가 수령을 확인하면 정산돼요. 책이 없으면 문제 알리기로 정산을 보류할 수 있어요.</div>
   </div>`, `
     <button class="secondary-btn" data-fav="${l.id}" type="button" aria-label="찜">${favorites.has(l.id) ? "♥ 찜" : "♡ 찜"}</button>
     <div class="footer-price"><strong>${won(l.price)}</strong><span>${pct ? pct + "% 할인" : ""}</span></div>
@@ -526,7 +529,8 @@ function openTrade(id) {
     <div>
       <span class="status-pill ${pillCls}">${STATUS_LABEL[r.status] || r.status}</span>
       <h2 style="margin:8px 0 4px;font-size:21px;font-weight:800">${esc(r.listing_title || "책")}</h2>
-      <p class="meta-line">${isBuyer ? "구매" : "판매"} · 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)} · ${won(r.offer_price)} · 지정 장소 ${esc(r.place || "협의")}</p>
+      <p class="meta-line">${isBuyer ? "구매" : "판매"} / 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)}</p>
+    <p class="meta-line">${won(r.offer_price)} / 지정 장소 ${esc(r.place || "협의")}</p>
     </div>
     ${r.drop_note || r.drop_time ? `<div class="notice safe"><strong>놔두기 정보:</strong> ${esc(r.place || "")} ${r.drop_time ? "· " + esc(r.drop_time) : ""}${r.drop_note ? "<br>" + esc(r.drop_note) : ""}${r.drop_photo ? `<img class="photo-preview" src="${esc(r.drop_photo)}" alt="놔두기 사진 인증" />` : ""}</div>` : ""}
     <div class="info-card"><h3>거래 진행</h3><div class="steps">${steps}</div>
@@ -688,7 +692,7 @@ function openProfile() {
       <div class="avatar">${esc(actor.nickname.slice(0, 1))}</div>
       <div>
         <strong>${esc(actor.nickname)}</strong>
-        ${actor.verified ? '<span class="verified"> ✓ 학교 이메일 인증</span>' : ""}
+        ${actor.verified ? '<span class="verified">학교 이메일 인증</span>' : ""}
         <div class="meta-line">완료한 거래 ${done}건 · 찜 ${favorites.size}권</div>
       </div>
     </div>

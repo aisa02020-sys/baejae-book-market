@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>배재북장 · 배재대 전공책 장터</title>
   <meta name="description" content="강의명으로 찾고, 안 만나고 거래하는 배재대 전공·교양 중고책 장터. 안전결제와 지정 장소 비대면 거래로 부담 없이." />
-  <meta name="theme-color" content="#0a3d2e" />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2316233f'/%3E%3Cpath d='M18 14h22a6 6 0 0 1 6 6v30H24a6 6 0 0 1-6-6z' fill='%23ffb020'/%3E%3Cpath d='M18 44a6 6 0 0 1 6-6h22' stroke='%2316233f' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#17233b" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2317233b'/%3E%3Cpath d='M18 14h22a6 6 0 0 1 6 6v30H24a6 6 0 0 1-6-6z' fill='%23ffe45c'/%3E%3Cpath d='M18 44a6 6 0 0 1 6-6h22' stroke='%2317233b' stroke-width='4' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
@@ -21,7 +22,7 @@
         <div class="brand-row">
           <a class="brand" href="#" id="brandHome" aria-label="배재북장 홈">
             <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 64 64" width="34" height="34"><rect width="64" height="64" rx="14" fill="#0a3d2e"/><path d="M18 14h22a6 6 0 0 1 6 6v30H24a6 6 0 0 1-6-6z" fill="#ffb020"/><path d="M18 44a6 6 0 0 1 6-6h22" stroke="#0a3d2e" stroke-width="4" fill="none"/></svg>
+              <svg viewBox="0 0 64 64" width="38" height="38"><rect x="7" y="6" width="13" height="52" fill="#167a7a"/><rect x="22" y="10" width="13" height="48" fill="#ffe45c"/><rect x="37" y="6" width="13" height="52" fill="#c7432f"/><path d="M13 15v34M28 18v31M43 15v34" stroke="#17233b" stroke-width="3"/></svg>
             </span>
             <span class="brand-text">
               <strong>배재북장</strong>
@@ -35,7 +36,7 @@
             <button class="dnav-btn" data-tab="favorites" type="button">찜</button>
           </nav>
           <div class="topbar-actions">
-            <button id="sellCta" class="primary-btn small desktop-only" type="button">+ 책 팔기</button>
+            <button id="sellCta" class="primary-btn small desktop-only" type="button">책 팔기</button>
             <button id="profileBtn" class="profile-btn" type="button" aria-label="내 정보"></button>
           </div>
         </div>
@@ -52,20 +53,29 @@
       <!-- 히어로 -->
       <section class="hero" id="hero">
         <div class="hero-copy">
-          <p class="hero-eyebrow">개강·종강 시즌, 전공책은 여기서</p>
-          <h2>강의명으로 찾고,<br />안 만나고 거래해요</h2>
-          <p class="hero-sub">안전결제 후 지정 장소에 놔두고 사진 인증. 수령을 확인해야 정산돼서 서로 안심할 수 있어요.</p>
+          <h2>수업 이름으로<br />책등을 찾으세요</h2>
+          <p class="hero-sub">같은 강의를 들은 학생의 책을 사고, 지정 장소에 놔둔 책을 가져가면 거래가 끝나요. 만나서 시간 맞출 필요가 없어요.</p>
           <div class="hero-actions">
             <button class="primary-btn" data-go-sell type="button">내 책 팔기</button>
             <button class="ghost-btn" id="howBtn" type="button">거래 방법 보기</button>
           </div>
+          <ol class="hero-steps" aria-label="거래 흐름">
+            <li><strong>구매 신청</strong><span>가격 제안도 가능해요</span></li>
+            <li><strong>안전결제</strong><span>돈은 플랫폼이 보관해요</span></li>
+            <li><strong>지정 장소에 놔두기</strong><span>사진으로 위치를 남겨요</span></li>
+            <li><strong>수령 확인 후 정산</strong><span>문제가 있으면 정산을 멈춰요</span></li>
+          </ol>
         </div>
-        <ol class="hero-steps" aria-label="거래 흐름">
-          <li><span>1</span><div><strong>구매 신청</strong><small>가격 제안도 가능</small></div></li>
-          <li><span>2</span><div><strong>안전결제</strong><small>돈은 플랫폼이 보관</small></div></li>
-          <li><span>3</span><div><strong>지정 장소 놔두기</strong><small>사진 인증으로 증거 남기기</small></div></li>
-          <li><span>4</span><div><strong>수령 확인 · 정산</strong><small>문제 있으면 정산 보류</small></div></li>
-        </ol>
+        <div class="shelf" aria-hidden="true">
+          <div class="shelf-book tone-teal"><span>식품화학</span><small>2판</small></div>
+          <div class="shelf-book tone-mustard"><span>조리원리</span><small>4판</small></div>
+          <div class="shelf-book tone-red pulled"><span>식품유통론</span><small>3판 · 12,000원</small></div>
+          <div class="shelf-book tone-olive"><span>생애주기영양학</span><small>2024년판</small></div>
+          <div class="shelf-book tone-plum"><span>심리학개론</span><small>5판</small></div>
+          <div class="shelf-book tone-ink"><span>대학영어</span><small>2025년판</small></div>
+          <div class="shelf-board"></div>
+          <p class="shelf-note">한 학기 쓴 책, 다음 수강생에게</p>
+        </div>
       </section>
       <p id="modeLabel" class="mode-label" role="status"></p>
 
@@ -88,7 +98,7 @@
         <p id="resultCount" class="result-count" aria-live="polite"></p>
         <div id="listingList" class="listing-grid"></div>
         <div id="emptyMarket" class="empty hidden">
-          <div class="empty-icon" aria-hidden="true">📚</div>
+          <div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
           <p class="empty-title">아직 매물이 없어요</p>
           <p>종강한 책부터 첫 매물로 올려보세요. 같은 강의를 듣는 후배가 바로 찾을 수 있어요.</p>
           <button class="primary-btn" data-go-sell type="button">책 팔기</button>
@@ -102,11 +112,11 @@
             <h2>구해요</h2>
             <p>찾는 책이 없으면 올려두세요. 가진 사람이 보고 팔 수 있어요.</p>
           </div>
-          <button id="newWantBtn" class="primary-btn small" type="button">+ 구해요</button>
+          <button id="newWantBtn" class="primary-btn small" type="button">구해요 올리기</button>
         </div>
         <div id="wantList" class="want-grid"></div>
         <div id="emptyWants" class="empty hidden">
-          <div class="empty-icon" aria-hidden="true">🔎</div>
+          <div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
           <p class="empty-title">구해요 글이 없어요</p>
           <p>필요한 강의 책을 올려보세요.</p>
         </div>
@@ -123,7 +133,7 @@
         </div>
         <form id="sellForm" class="form-card" novalidate>
           <fieldset class="form-section">
-            <legend><span class="step-num">1</span> 어떤 책인가요?</legend>
+            <legend><span class="step-num">1</span> 어떤 책인지 적어주세요</legend>
             <div class="field">
               <span class="field-label" id="catLabel">분류</span>
               <div class="choice-row" role="radiogroup" aria-labelledby="catLabel" id="categoryChoices">
@@ -145,7 +155,7 @@
           </fieldset>
 
           <fieldset class="form-section">
-            <legend><span class="step-num">2</span> 상태는 어떤가요?</legend>
+            <legend><span class="step-num">2</span> 책 상태를 골라주세요</legend>
             <div class="field">
               <span class="field-label" id="gradeLabel">상태 등급</span>
               <div class="choice-row" role="radiogroup" aria-labelledby="gradeLabel" id="gradeChoices">
@@ -165,7 +175,7 @@
           </fieldset>
 
           <fieldset class="form-section">
-            <legend><span class="step-num">3</span> 가격과 장소</legend>
+            <legend><span class="step-num">3</span> 가격과 놔둘 장소를 정해주세요</legend>
             <div class="form-grid">
               <label class="field">판매 가격(원) <em class="req">필수</em>
                 <input name="price" type="number" inputmode="numeric" min="0" step="500" required placeholder="12000" />
@@ -206,7 +216,7 @@
         </div>
         <div id="tradeList" class="trade-list"></div>
         <div id="emptyTrades" class="empty hidden">
-          <div class="empty-icon" aria-hidden="true">🤝</div>
+          <div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
           <p class="empty-title">아직 거래가 없어요</p>
           <p>마음에 드는 책에 구매 신청을 해보세요.</p>
         </div>
@@ -222,7 +232,7 @@
         </div>
         <div id="favoriteList" class="listing-grid"></div>
         <div id="emptyFavorites" class="empty hidden">
-          <div class="empty-icon" aria-hidden="true">♡</div>
+          <div class="empty-bookmark" aria-hidden="true"></div>
           <p class="empty-title">찜한 책이 없어요</p>
           <p>장터에서 하트를 눌러보세요.</p>
         </div>
