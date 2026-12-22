@@ -5,11 +5,23 @@
 
 const CONDITIONS = ["깨끗함", "필기 있음", "한두 페이지 필기", "밑줄 있음", "형광펜 있음", "페이지 찍힘", "물자국/자국 있음", "표지 사용감", "부록 있음", "부록 없음"];
 const PLACES = ["학생회관 1층 로비", "도서관 입구", "정문 경비실 앞", "기숙사 로비", "협의"];
-const COVER_COLORS = ["#167a7a", "#c99700", "#c7432f", "#68783a", "#6d466e", "#17233b", "#8a5a2b", "#315f7d"];
+/* 거래 상태 키는 supabase/schema.sql 과 호환을 위해 그대로 두고, 표시 문구만 직접 이체 기준으로 쓴다.
+   paid = 구매자가 이체를 마치고 판매자 확인을 기다리는 단계 (플랫폼이 돈을 보관하지 않음) */
 const STATUS_LABEL = {
-  requested: "구매 신청", accepted: "수락됨 · 결제 대기", paid: "안전결제 보관 중",
+  requested: "구매 신청", accepted: "수락됨 · 계좌 안내/이체 대기", paid: "이체 완료 · 판매자 확인 대기",
   dropped: "놔두기 완료 · 수령 대기", completed: "거래 완료",
-  disputed: "문제 신고 · 정산 보류", cancelled: "취소됨", refunded: "환불됨",
+  disputed: "문제 신고 · 거래 중단", cancelled: "취소됨", refunded: "거래 중단 · 직접 환불",
+};
+/* 예시 매물의 실제 책 표지 이미지 (시안 5E에서 가져온 표지 파일). 로딩 실패 시 CSS 표지로 폴백한다. */
+const SEED_COVERS = {
+  "식품유통론": "https://image.aladin.co.kr/product/7831/85/letslook/K122434528_f.jpg",
+  "조리원리": "https://www.gyomoon.com/book/book_image/b8220_2.jpg",
+  "생애주기영양학": "https://image.aladin.co.kr/product/26414/73/letslook/8936321617_f.jpg",
+  "식품화학": "https://image.aladin.co.kr/product/23483/24/letslook/8971407301_b.jpg",
+  "마케팅원론": "https://bookimg.bookcube.com/480/2602/260207887.jpg",
+  "식생활관리": "https://shopping-phinf.pstatic.net/main_3444108/34441081630.20220907093943.jpg",
+  "서양조리실습": "https://contents.kyobobook.co.kr/sih/pdt/fit-in/458x687/9788933609859.jpg",
+  "대학 글쓰기": "https://www.bookprice.co.kr/img_thumb/9788971805718.jpg",
 };
 const QUICK_COURSES = ["식품유통론", "식품화학", "생애주기영양학", "조리원리", "대학영어", "심리학개론"];
 
@@ -19,6 +31,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const won = (n) => Number(n || 0).toLocaleString("ko-KR") + "원";
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() + "-" + Math.random().toString(16).slice(2));
 const nowIso = () => new Date().toISOString();
+const fieldOf = (form, name) => form.elements.namedItem(name);
 
 /* ---------- 사용자 (닉네임 기반 간이 구분) ---------- */
 function loadActor() {
@@ -144,9 +157,27 @@ function setBusy(btn, busy, label) {
   if (busy) { btn.dataset.label = btn.textContent; btn.textContent = label || "처리 중…"; btn.disabled = true; }
   else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; }
 }
-function coverColor(seed) {
+function coverTone(seed) {
   let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return COVER_COLORS[h % COVER_COLORS.length];
+  return h % 8;
+}
+/* 사용자가 올린 사진(photo_url)이 있으면 그 사진 우선, 없으면 예시 표지, 둘 다 없으면 CSS 표지 */
+function coverUrl(l) {
+  return l.photo_url || l.cover_url || SEED_COVERS[l.course] || SEED_COVERS[l.title] || "";
+}
+function coverHTML(l, sheet) {
+  const img = coverUrl(l);
+  return `<div class="cover cover-tone-${coverTone(l.title + l.course)}" aria-hidden="true">
+      ${img ? `<img class="cover-img" src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}
+      <span class="cover-pub">${esc(l.course || "")}</span>
+      <span class="cover-title">${esc(l.title || "")}</span>
+      ${sheet ? "" : `<span class="cover-sub">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</span>`}
+      <span class="cover-foot"><span>배재북장</span><span class="cover-seal">중고</span></span>
+    </div>`;
+}
+function gradeBadge(l) {
+  const cls = l.grade === "최상" || l.grade === "상" ? "g-a" : l.grade === "하" ? "g-c" : "";
+  return `<span class="grade-badge ${cls}">${esc(l.grade || "-")} 등급</span>`;
 }
 function discountPct(l) {
   if (!l.list_price || l.list_price <= l.price) return 0;
@@ -172,27 +203,22 @@ function listingCard(l) {
   const fav = favorites.has(l.id);
   const sold = l.status !== "available";
   return `<article class="listing-card ${sold ? "sold-dim" : ""}" data-open-listing="${l.id}" role="button" tabindex="0" aria-label="${esc(l.course)} ${esc(l.title)} ${won(l.price)}">
-    <div class="cover" style="background:${coverColor(l.title + l.course)}" aria-hidden="true">
-      <span class="cover-course">${esc(l.course)}</span>
-      <span class="cover-title">${esc(l.title)}</span>
-      <span class="cover-edition">${esc(l.edition || "")}</span>
+    <div class="cover-wrap">
+      ${coverHTML(l, false)}
+      ${sold ? `<span class="sold-badge">${l.status === "sold" ? "판매완료" : "예약중"}</span>` : pct ? `<span class="off-badge">${pct}% 할인</span>` : ""}
+      <button class="fav-btn ${fav ? "on" : ""}" data-fav="${l.id}" type="button" aria-label="${fav ? "찜 해제" : "찜하기"}">${fav ? "♥" : "♡"}</button>
     </div>
-    <div class="listing-main">
-      <div class="listing-top">
-        <div>
-          <div><span class="course-label">${esc(l.course)}</span> <span class="tag">${esc(l.category)}</span></div>
-          <div class="listing-title">${esc(l.title)}</div>
-          <div class="meta-line">${esc(l.edition || "")} / 상태 ${esc(l.grade || "-")}</div>
-          <div class="meta-line">${esc(l.seller_nickname || "")}${l.seller_verified ? ' <span class="verified">학교 인증</span>' : ""} / ${timeLabel(l.created_at)}</div>
-        </div>
-        <button class="fav-btn ${fav ? "on" : ""}" data-fav="${l.id}" type="button" aria-label="${fav ? "찜 해제" : "찜하기"}">${fav ? "♥" : "♡"}</button>
-      </div>
-      <div class="tag-row">${conditionTags(l)}${sold ? `<span class="tag warn">${l.status === "sold" ? "판매완료" : "예약중"}</span>` : ""}</div>
+    <div class="listing-info">
+      <div class="course-label">${esc(l.course)} · ${esc(l.category)}</div>
+      <div class="listing-title">${esc(l.title)}</div>
+      <div class="meta-line">${esc(l.edition || "")} · ${timeLabel(l.created_at)} 등록</div>
       <div class="price-row">
-        ${pct ? `<span class="discount">${pct}%</span>` : ""}
         <span class="price">${won(l.price)}</span>
         ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
+        ${pct ? `<span class="discount">${pct}%</span>` : ""}
       </div>
+      <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
+      <div class="seller-line">${l.seller_verified ? '<span class="verified">✓ 학교 인증</span>' : ""}<span>${esc(l.seller_nickname || "")}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}</span></div>
     </div>
   </article>`;
 }
@@ -218,13 +244,11 @@ function renderMarket() {
   const empty = $("#emptyMarket");
   empty.classList.toggle("hidden", arr.length > 0);
   if (!arr.length && query) {
-    empty.innerHTML = `<div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="empty-title">'${esc(query)}' 매물이 없어요</p>
+    empty.innerHTML = `<p class="empty-title">'${esc(query)}' 매물이 없어요</p>
       <p>구해요에 올려두면 가진 사람이 보고 팔 수 있어요.</p>
       <button class="primary-btn" data-want-from-search type="button">구해요 올리기</button>`;
   } else if (!arr.length) {
-    empty.innerHTML = `<div class="empty-spines" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="empty-title">아직 매물이 없어요</p>
+    empty.innerHTML = `<p class="empty-title">아직 매물이 없어요</p>
       <p>종강한 책부터 첫 매물로 올려보세요. 같은 강의를 듣는 후배가 바로 찾을 수 있어요.</p>
       <button class="primary-btn" data-go-sell type="button">책 팔기</button>`;
   }
@@ -252,15 +276,15 @@ function myRequests() {
 function todoLabel(r) {
   const isBuyer = r.buyer_id === actor.id;
   if (r.status === "requested") return isBuyer ? "판매자 수락 대기 중" : "내가 수락할 차례예요";
-  if (r.status === "accepted") return isBuyer ? "내가 안전결제할 차례예요" : "구매자 결제 대기 중";
-  if (r.status === "paid") return isBuyer ? "판매자가 책 놔두길 기다리는 중" : "내가 책을 놔둘 차례예요";
+  if (r.status === "accepted") return isBuyer ? "거래방에서 계좌 확인하고 이체할 차례예요" : "거래방에서 계좌를 안내할 차례예요";
+  if (r.status === "paid") return isBuyer ? "판매자 이체 확인을 기다리는 중" : "이체 확인하고 책을 놔둘 차례예요";
   if (r.status === "dropped") return isBuyer ? "책 가져가고 수령 확인하세요" : "구매자 수령 확인 대기 중";
-  if (r.status === "disputed") return "문제가 신고돼 정산이 보류 중이에요";
+  if (r.status === "disputed") return "문제가 신고돼 거래가 중단됐어요";
   return "";
 }
 function isTodo(r) {
   const isBuyer = r.buyer_id === actor.id;
-  return (r.status === "requested" && !isBuyer) || (r.status === "accepted" && isBuyer)
+  return (r.status === "requested" && !isBuyer) || r.status === "accepted"
     || (r.status === "paid" && !isBuyer) || (r.status === "dropped" && isBuyer) || r.status === "disputed";
 }
 function renderTrades() {
@@ -336,21 +360,21 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- 거래 방법 안내 ---------- */
 function openHow() {
-  openSheet("거래 방법", `
-    <div class="notice safe"><strong>핵심은 안 만나는 거예요.</strong> 시간·장소 조율 채팅 없이, 버튼만으로 거래가 진행돼요.</div>
+  openSheet("거래 방식", `
+    <div class="notice safe"><strong>핵심은 안 만나는 거예요.</strong> 시간·장소 조율 채팅 없이, 버튼만으로 거래가 진행돼요. 돈은 구매자가 판매자에게 직접 이체하고, 플랫폼은 돈을 보관하지 않아요.</div>
     <div class="info-card"><h3>구매자</h3>
       <div class="steps">
         <div class="step done"><div class="step-dot">1</div><div class="step-body"><strong>강의명으로 검색</strong><p>판수와 상태 체크를 확인하세요. 구판 경고가 뜨면 수업 판수와 비교하세요.</p></div></div>
         <div class="step done"><div class="step-dot">2</div><div class="step-body"><strong>구매 신청 · 가격 제안</strong><p>판매자가 수락하면 거래방이 열려요.</p></div></div>
-        <div class="step done"><div class="step-dot">3</div><div class="step-body"><strong>안전결제 (모의)</strong><p>돈은 플랫폼이 보관해요. 판매자에게 바로 가지 않아요.</p></div></div>
-        <div class="step done"><div class="step-dot">4</div><div class="step-body"><strong>지정 장소에서 가져가기</strong><p>판매자가 놔둔 사진과 위치를 보고 찾아가세요.</p></div></div>
-        <div class="step done"><div class="step-dot">5</div><div class="step-body"><strong>수령 확인</strong><p>확인해야 정산돼요. 책이 없거나 상태가 다르면 문제 알리기로 정산을 보류하세요.</p></div></div>
+        <div class="step done"><div class="step-dot">3</div><div class="step-body"><strong>거래방에서 계좌 확인 · 직접 이체</strong><p>계좌는 수락된 거래방에서만 안내돼요. 학교 인증 판매자인지, 후기는 어떤지 확인하고 이체하세요.</p></div></div>
+        <div class="step done"><div class="step-dot">4</div><div class="step-body"><strong>지정 장소에서 가져가기</strong><p>판매자가 이체를 확인하고 책을 놔두면 사진과 위치를 보고 찾아가세요.</p></div></div>
+        <div class="step done"><div class="step-dot">5</div><div class="step-body"><strong>수령 확인 · 후기</strong><p>책이 없거나 상태가 다르면 문제 알리기로 거래를 중단하고 채팅으로 협의하세요.</p></div></div>
       </div>
     </div>
     <div class="info-card"><h3>판매자</h3>
-      <p class="small-text" style="font-size:14.5px">매물을 올리고, 신청을 수락하고, 결제가 보관된 걸 확인한 뒤 지정 장소에 책을 놔두고 사진을 찍어 올리면 끝이에요. 구매자가 수령을 확인하면 정산돼요.</p>
+      <p class="small-text" style="font-size:14.5px">매물을 올리고 신청을 수락한 뒤, 거래방에서만 계좌를 안내하세요. 이체가 확인되면 지정 장소에 책을 놔두고 사진을 찍어 올리면 끝이에요. 구매자가 수령을 확인하면 후기가 남아요.</p>
     </div>
-    <div class="notice warn"><strong>안전 수칙:</strong> 사람이 다니고 CCTV가 있는 장소를 고르세요. 책에 상대 닉네임 메모를 붙이면 찾기 쉽고, 놔둔 사진은 분쟁 시 증거가 돼요. 전화번호·인스타는 주고받지 않아도 거래방 채팅으로 연락할 수 있어요.</div>
+    <div class="notice warn"><strong>안전 수칙:</strong> 계좌는 거래방 밖(매물 설명·외부 메신저)에 공개하지 마세요. 사람이 다니고 CCTV가 있는 장소를 고르고, 책에 상대 닉네임 메모를 붙이면 찾기 쉬워요. 놔둔 사진은 분쟁 시 증거가 돼요. 전화번호·인스타는 주고받지 않아도 거래방 채팅으로 연락할 수 있어요.</div>
   `);
 }
 
@@ -364,15 +388,19 @@ function openListing(id) {
   const mine = l.seller_id === actor.id;
   const existing = requests.find((r) => r.listing_id === l.id && r.buyer_id === actor.id && !["cancelled", "refunded"].includes(r.status));
   openSheet("매물 상세", `<div class="detail">
-    <div class="detail-cover" style="background:${coverColor(l.title + l.course)}">
-      <span class="cover-course">${esc(l.course)}</span>
-      <span class="cover-title">${esc(l.title)}</span>
-      <span>${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</span>
+    <div class="sheet-top">
+      <div class="sheet-cover">${coverHTML(l, true)}</div>
+      <div class="detail-head">
+        <div class="course-label">${esc(l.course)} · ${esc(l.category)}</div>
+        <h2>${esc(l.title)}</h2>
+        <p class="meta-line">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</p>
+        <p class="meta-line">${timeLabel(l.created_at)} 등록 · 희망 장소 ${esc(l.place || "협의")}</p>
+        <div class="detail-price"><span class="price">${won(l.price)}</span>
+          ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
+          ${pct ? `<span class="discount">${pct}% 할인</span>` : ""}</div>
+      </div>
     </div>
-    <div><span class="course-label">${esc(l.course)}</span> <span class="tag">${esc(l.category)}</span></div>
-    <h2>${esc(l.title)}</h2>
-    <p class="meta-line">${timeLabel(l.created_at)} 등록 / 희망 장소 ${esc(l.place || "협의")}</p>
-    <div class="tag-row">${conditionTags(l)}</div>
+    <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
     ${l.description ? `<div class="info-card"><h3>판매자 설명</h3><p class="small-text" style="font-size:14.5px;color:var(--text)">“${esc(l.description)}”</p></div>` : ""}
     <div class="info-card"><h3>책 정보</h3>
       <div class="info-row"><span>판수</span><strong>${esc(l.edition || "-")}</strong></div>
@@ -389,7 +417,7 @@ function openListing(id) {
         <div class="meta-line">${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}</div>
       </div>
     </div></div>
-    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매를 신청하고 판매자가 수락하면 안전결제(모의)로 돈을 보관해요. 판매자가 지정 장소에 책을 놔두고 사진을 올리고, 구매자가 수령을 확인하면 정산돼요. 책이 없으면 문제 알리기로 정산을 보류할 수 있어요.</div>
+    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청이 수락되면 거래방에서만 판매자 계좌를 안내해요. 직접 이체하고 판매자가 확인하면 지정 장소에 책을 놔두고 사진을 올려요. 플랫폼은 돈을 보관하지 않으니, 학교 인증과 후기를 확인하고 이체하세요.</div>
   </div>`, `
     <button class="secondary-btn" data-fav="${l.id}" type="button" aria-label="찜">${favorites.has(l.id) ? "♥ 찜" : "♡ 찜"}</button>
     <div class="footer-price"><strong>${won(l.price)}</strong><span>${pct ? pct + "% 할인" : ""}</span></div>
@@ -416,19 +444,19 @@ function openBuyForm(id) {
     </div>
     <label class="field">직접 입력(원)
       <input name="offerPrice" type="number" inputmode="numeric" min="0" step="500" value="${l.price}" required />
-      <small class="field-hint">판매자가 수락하면 거래방이 열리고, 그때 안전결제(모의)를 해요. 지금 돈이 나가진 않아요.</small>
+      <small class="field-hint">판매자가 수락하면 거래방이 열리고, 그 안에서만 계좌를 안내받아 직접 이체해요. 지금 돈이 나가진 않아요.</small>
     </label>
     <label class="field">판매자에게 한마디 <small class="optional">선택</small>
-      <input name="message" placeholder="예: 오늘 바로 결제할게요" />
+      <input name="message" placeholder="예: 오늘 바로 이체할게요" />
     </label>
     <button class="primary-btn full" type="submit">구매 신청하기</button>
   </form>`);
   const form = $("#buyForm");
   $$("#offerChoices .choice").forEach((b) => b.addEventListener("click", () => {
     $$("#offerChoices .choice").forEach((x) => x.classList.toggle("active", x === b));
-    form.offerPrice.value = b.dataset.offer;
+    fieldOf(form, "offerPrice").value = b.dataset.offer;
   }));
-  form.offerPrice.addEventListener("input", () => $$("#offerChoices .choice").forEach((x) => x.classList.remove("active")));
+  fieldOf(form, "offerPrice").addEventListener("input", () => $$("#offerChoices .choice").forEach((x) => x.classList.remove("active")));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = form.querySelector("[type=submit]");
@@ -464,11 +492,11 @@ async function addMessage(requestId, body, isSystem) {
 
 /* ---------- 거래방 (진행 + 채팅) ---------- */
 const FLOW = [
-  ["requested", "구매 신청", "판매자가 수락하면 거래가 시작돼요"],
-  ["accepted", "판매자 수락", "구매자가 안전결제(모의)를 해요"],
-  ["paid", "안전결제 보관", "돈은 플랫폼이 보관해요. 판매자는 책을 놔둬요"],
+  ["requested", "구매 신청", "판매자가 수락하면 거래방이 열려요"],
+  ["accepted", "수락 · 계좌 안내", "계좌는 이 거래방에서만 안내돼요"],
+  ["paid", "직접 이체 · 확인", "구매자가 이체하고 판매자가 확인해요. 플랫폼은 돈을 보관하지 않아요"],
   ["dropped", "지정 장소 놔두기", "사진 인증 후 구매자가 가져가요"],
-  ["completed", "수령 확인 · 정산", "구매자가 확인하면 판매자에게 정산돼요"],
+  ["completed", "수령 확인 · 후기", "구매자가 확인하면 거래가 끝나고 후기를 남겨요"],
 ];
 function stepIndex(status) {
   if (status === "disputed") return 3;
@@ -493,28 +521,40 @@ function openTrade(id) {
     if (isSeller) actions = `<button class="primary-btn" data-act="accept" type="button">수락하기</button><button class="danger-btn" data-act="cancel" type="button">거절</button>`;
     else if (isBuyer) actions = `${demoOther ? `<button class="secondary-btn" data-act="accept" type="button">판매자 수락 체험</button>` : ""}<button class="danger-btn" data-act="cancel" type="button">신청 취소</button>`;
   } else if (r.status === "accepted") {
-    actions = isBuyer
-      ? `<button class="primary-btn" data-act="pay" type="button">안전결제 하기 (모의 · ${won(r.offer_price)})</button>`
-      : `<p class="small-text">구매자 결제를 기다리는 중이에요. 결제가 보관되면 알려드릴게요.</p>`;
+    const accountForm = `<form id="accountForm" class="account-form">
+        <p class="small-text" style="margin:0">계좌는 이 거래방에서만 안내돼요. 매물 설명이나 외부 메신저에는 공개하지 마세요.</p>
+        <div class="form-grid">
+          <label class="field">은행<input name="bank" required placeholder="예: 국민" autocomplete="off" /></label>
+          <label class="field">계좌번호<input name="account" required inputmode="numeric" placeholder="숫자만 입력" autocomplete="off" /></label>
+        </div>
+        <label class="field">예금주<input name="holder" required placeholder="예: 홍길동" autocomplete="off" /></label>
+        <button class="primary-btn full" type="submit">거래방에 계좌 안내하기</button>
+      </form>`;
+    actions = isSeller ? accountForm
+      : isBuyer ? `<div class="notice" style="margin:0">판매자가 이 거래방에서 계좌를 안내하면 <strong>${won(r.offer_price)}</strong>를 직접 이체해주세요. 플랫폼은 돈을 보관하지 않아요.</div>
+        ${demoOther ? `<button class="secondary-btn" data-act="demoAccount" type="button">판매자 계좌 안내 체험</button>` : ""}
+        <button class="primary-btn" data-act="pay" type="button">이체했어요 (${won(r.offer_price)})</button>`
+      : "";
   } else if (r.status === "paid") {
     actions = (isSeller || demoOther)
-      ? `<button class="primary-btn" data-act="dropForm" type="button">${demoOther && isBuyer ? "판매자 놔두기 체험" : "책 놔두고 사진 인증"}</button>`
-      : `<p class="small-text">판매자가 지정 장소에 책을 놔두길 기다리는 중이에요.</p>`;
+      ? `<p class="small-text" style="margin:0">입금 내역에서 ${won(r.offer_price)} 이체를 먼저 확인해주세요.</p>
+         <button class="primary-btn" data-act="dropForm" type="button">${demoOther && isBuyer ? "판매자 이체 확인 · 놔두기 체험" : "이체 확인했어요 · 책 놔두고 사진 인증"}</button>`
+      : `<p class="small-text">판매자가 이체를 확인하고 지정 장소에 책을 놔두길 기다리는 중이에요.</p>`;
   } else if (r.status === "dropped") {
     actions = isBuyer
-      ? `<button class="primary-btn" data-act="confirm" type="button">수령 완료 · 정산하기</button><button class="danger-btn" data-act="dispute" type="button">책이 없어요 · 문제 알리고 정산 보류</button>`
+      ? `<button class="primary-btn" data-act="confirm" type="button">수령 완료</button><button class="danger-btn" data-act="dispute" type="button">책이 없어요 · 문제 알리고 거래 중단</button>`
       : `<p class="small-text">구매자 수령 확인을 기다리는 중이에요.</p>`;
   } else if (r.status === "disputed") {
-    actions = `<div class="notice warn" style="margin:0"><strong>정산 보류 중.</strong> 책이 없거나 상태가 달라서 문제가 신고됐어요. 아래 채팅으로 상대와 얘기해보세요. 놔두기 사진이 증거가 돼요.</div>
-      ${isSeller ? `<button class="danger-btn" data-act="refund" type="button">환불에 동의하기</button>` : ""}
-      ${isBuyer ? `<button class="secondary-btn" data-act="undispute" type="button">문제 해결됨 · 보류 풀기</button>` : ""}`;
+    actions = `<div class="notice warn" style="margin:0"><strong>거래 중단 중.</strong> 책이 없거나 상태가 달라서 문제가 신고됐어요. 플랫폼이 돈을 보관하지 않으니, 아래 채팅으로 상대와 협의해주세요. 놔두기 사진이 증거가 돼요.</div>
+      ${isSeller ? `<button class="danger-btn" data-act="refund" type="button">직접 환불했어요 · 거래 중단</button>` : ""}
+      ${isBuyer ? `<button class="secondary-btn" data-act="undispute" type="button">문제 해결됨 · 거래 재개</button>` : ""}`;
   } else if (r.status === "completed") {
-    actions = `<div class="notice safe" style="margin:0"><strong>거래 완료.</strong> 판매자에게 ${won(r.offer_price)} 정산됐어요 (모의).</div>
+    actions = `<div class="notice safe" style="margin:0"><strong>거래 완료.</strong> ${won(r.offer_price)} 직접 이체 거래가 끝났어요.</div>
       ${isBuyer && !r.review_rating ? `<p class="small-text" style="margin:4px 0 0">판매자는 어땠나요?</p>
         <div class="review-row">${[5, 4, 3].map((n) => `<button data-review="${n}" type="button" aria-label="${n}점 후기">★ ${n}</button>`).join("")}</div>` : ""}
       ${r.review_rating ? `<p class="small-text">후기 ★ ${r.review_rating}점을 남겼어요.</p>` : ""}`;
   } else if (["cancelled", "refunded"].includes(r.status)) {
-    actions = `<div class="notice warn" style="margin:0">이 거래는 ${r.status === "cancelled" ? "취소" : "환불"}됐어요. 매물은 다시 판매 중으로 돌아갔어요.</div>`;
+    actions = `<div class="notice warn" style="margin:0">이 거래는 ${r.status === "cancelled" ? "취소" : "중단되고 직접 환불"}됐어요. 매물은 다시 판매 중으로 돌아갔어요.</div>`;
   }
 
   const chat = messages.filter((m) => m.request_id === id).map((m) => {
@@ -550,7 +590,7 @@ function openTrade(id) {
 
   $("#chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const input = e.target.body;
+    const input = fieldOf(e.target, "body");
     const body = input.value.trim();
     if (!body) return;
     input.value = "";
@@ -565,6 +605,23 @@ function openTrade(id) {
       }
       openTrade(id);
     } catch (err) { console.error(err); toast("메시지 전송에 실패했어요"); }
+  });
+
+  const accountForm = $("#accountForm");
+  if (accountForm) accountForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(accountForm);
+    const bank = String(fd.get("bank") || "").trim();
+    const account = String(fd.get("account") || "").replace(/[^0-9-]/g, "");
+    const holder = String(fd.get("holder") || "").trim();
+    if (!bank || !account || !holder) { toast("은행·계좌번호·예금주를 모두 입력해주세요"); return; }
+    const btn = accountForm.querySelector("[type=submit]");
+    setBusy(btn, true, "안내 중…");
+    try {
+      await addMessage(r.id, `계좌 안내: ${bank} ${account} (${holder}) · ${won(r.offer_price)} 이체해주세요`, false);
+      toast("거래방에 계좌를 안내했어요");
+      await refresh(true); openTrade(r.id);
+    } catch (err) { console.error(err); toast("계좌 안내에 실패했어요"); setBusy(btn, false); }
   });
 
   $$("[data-act]", $("#sheetBody")).forEach((btn) => btn.addEventListener("click", () => tradeAction(r, btn)));
@@ -595,13 +652,21 @@ async function tradeAction(r, btn) {
   if (act === "dropForm") return openDropForm(r);
   setBusy(btn, true);
   try {
-    if (act === "accept") await setRequestStatus(r, "accepted", "판매자가 수락했어요. 구매자는 안전결제(모의)를 해주세요", "reserved");
+    if (act === "accept") await setRequestStatus(r, "accepted", "판매자가 수락했어요. 판매자는 이 거래방에서만 계좌를 안내해주세요", "reserved");
     else if (act === "cancel") await setRequestStatus(r, "cancelled", "거래가 취소됐어요", "available");
-    else if (act === "pay") await setRequestStatus(r, "paid", `안전결제 ${won(r.offer_price)} 보관 중이에요 (모의). 판매자는 지정 장소에 책을 놔둬주세요`);
-    else if (act === "confirm") await setRequestStatus(r, "completed", "구매자가 수령을 확인했어요. 판매자에게 정산됐어요 (모의)", "sold");
-    else if (act === "dispute") await setRequestStatus(r, "disputed", "구매자가 문제를 알렸어요. 정산이 보류됐어요. 채팅으로 확인해주세요");
-    else if (act === "undispute") await setRequestStatus(r, "dropped", "문제가 해결돼서 정산 보류가 풀렸어요");
-    else if (act === "refund") await setRequestStatus(r, "refunded", "판매자가 환불에 동의했어요. 구매자에게 환불됐어요 (모의)", "available");
+    else if (act === "demoAccount") {
+      await dbInsert("messages", {
+        request_id: r.id, sender_id: r.seller_id, sender_nickname: r.seller_nickname,
+        body: `계좌 안내: 데모은행 000-0000-0000 (${r.seller_nickname}) · ${won(r.offer_price)} 이체해주세요 (체험용 가짜 계좌예요)`,
+        is_system: false,
+      });
+      await refresh(true); openTrade(r.id);
+    }
+    else if (act === "pay") await setRequestStatus(r, "paid", `구매자가 ${won(r.offer_price)}를 이체했어요. 판매자는 입금을 확인하고 지정 장소에 책을 놔둬주세요`);
+    else if (act === "confirm") await setRequestStatus(r, "completed", "구매자가 수령을 확인했어요. 거래가 완료됐어요", "sold");
+    else if (act === "dispute") await setRequestStatus(r, "disputed", "구매자가 문제를 알렸어요. 거래가 중단됐으니 채팅으로 협의해주세요");
+    else if (act === "undispute") await setRequestStatus(r, "dropped", "문제가 해결돼서 거래가 재개됐어요");
+    else if (act === "refund") await setRequestStatus(r, "refunded", "판매자가 직접 환불하고 거래를 중단했어요", "available");
   } catch (err) { console.error(err); toast("처리에 실패했어요"); setBusy(btn, false); }
 }
 function openDropForm(r) {
@@ -646,7 +711,7 @@ function openDropForm(r) {
       const patch = { status: "dropped", place, drop_time: String(fd.get("dropTime")), drop_note: String(fd.get("dropNote") || ""), drop_photo: photoData };
       const updated = await dbUpdate("requests", r.id, patch);
       if (useSupabase && updated) Object.assign(r, updated); else Object.assign(r, patch);
-      await addMessage(r.id, `판매자가 ${patch.place}에 책을 놔뒀어요 (${patch.drop_time}). 가져간 뒤 수령 완료를 눌러주세요`, true);
+      await addMessage(r.id, `판매자가 이체를 확인하고 ${patch.place}에 책을 놔뒀어요 (${patch.drop_time}). 가져간 뒤 수령 완료를 눌러주세요`, true);
       toast("놔두기 완료");
       await refresh(true);
       openTrade(r.id);
@@ -698,7 +763,7 @@ function openProfile() {
     </div>
     <label class="field">닉네임
       <input name="nickname" required maxlength="20" value="${esc(actor.nickname)}" /></label>
-    <p class="form-note">지금은 닉네임 기반 간이 구분이에요. 같은 브라우저에서는 같은 사람으로 인식돼요. 실제 로그인은 추후 연동 예정이에요.</p>
+    <p class="form-note">지금은 닉네임 기반 간이 구분이에요. 같은 브라우저에서는 같은 사람으로 인식돼요. 실제 로그인은 추후 연동 예정이에요. 계좌번호는 프로필에 저장하지 않고, 수락된 거래방에서만 안내해요.</p>
     <label class="field">학교 이메일 (모의 인증)
       <input name="email" type="email" placeholder="name@pcu.ac.kr" value="${esc(actor.email || "")}" />
       <small class="field-hint">인증하면 매물에 학교인증 배지가 붙어 신뢰도가 올라가요.</small>
@@ -706,7 +771,7 @@ function openProfile() {
     ${actor.verified ? `<p class="form-note" style="background:var(--green-soft);color:#054f31">학교 이메일 인증 완료 배지가 표시 중이에요 (모의).</p>` : ""}
     <button class="primary-btn full" type="submit">저장</button>
     <button class="secondary-btn" id="verifyBtn" type="button">학교 이메일 인증하기 (모의)</button>
-    <p class="small-text">현재 모드: ${useSupabase ? "Supabase 실시간 공유" : "데모 (localStorage, 친구와 공유 안 됨)"}<br>실제 결제는 연동되지 않았고 모의로 표시돼요.</p>
+    <p class="small-text">현재 모드: ${useSupabase ? "Supabase 실시간 공유" : "데모 (localStorage, 친구와 공유 안 됨)"}<br>돈은 거래방에서 안내받은 계좌로 직접 이체해요. 플랫폼은 돈을 보관하지 않아요.</p>
   </form>`);
   $("#profileForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -716,7 +781,7 @@ function openProfile() {
     saveActor(); renderAll(); toast("저장했어요"); closeSheet();
   });
   $("#verifyBtn").addEventListener("click", () => {
-    const email = $("#profileForm").email.value.trim();
+    const email = fieldOf($("#profileForm"), "email").value.trim();
     if (!email.endsWith("@pcu.ac.kr")) { toast("@pcu.ac.kr 이메일로 인증할 수 있어요 (모의)"); return; }
     actor.email = email; actor.verified = true; saveActor(); renderAll();
     toast("학교 이메일 인증 완료 (모의)"); openProfile();
@@ -747,10 +812,10 @@ function bindChoiceRow(containerId, key, onChange) {
 function updateSellProgress() {
   const f = $("#sellForm");
   const required = ["course", "title", "edition", "price"];
-  const filled = required.filter((n) => String(f[n].value).trim()).length;
+  const filled = required.filter((n) => String(fieldOf(f, n).value).trim()).length;
   $("#sellProgress").textContent = `필수 ${filled}/${required.length} 입력`;
-  const price = Number(f.price.value) || 0;
-  const list = Number(f.listPrice.value) || 0;
+  const price = Number(fieldOf(f, "price").value) || 0;
+  const list = Number(fieldOf(f, "listPrice").value) || 0;
   const preview = $("#pricePreview");
   if (price && list > price) preview.textContent = `정가 대비 ${Math.round((1 - price / list) * 100)}% 할인으로 표시돼요`;
   else if (price) preview.textContent = `${won(price)}에 올려요`;
@@ -826,8 +891,8 @@ function initEvents() {
       switchTab("sell");
       if (w) {
         const f = $("#sellForm");
-        f.course.value = w.course; f.title.value = w.title;
-        if (w.max_price) f.price.value = w.max_price;
+        fieldOf(f, "course").value = w.course; fieldOf(f, "title").value = w.title;
+        if (w.max_price) fieldOf(f, "price").value = w.max_price;
         updateSellProgress();
       }
       toast("구해요 책 정보를 채워뒀어요");
@@ -852,18 +917,24 @@ function initEvents() {
   sellForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const required = ["course", "title", "edition", "price"];
-    const missing = required.filter((n) => !String(sellForm[n].value).trim());
-    required.forEach((n) => sellForm[n].classList.toggle("invalid", missing.includes(n)));
+    const missing = required.filter((n) => !String(fieldOf(sellForm, n).value).trim());
+    required.forEach((n) => fieldOf(sellForm, n).classList.toggle("invalid", missing.includes(n)));
     if (missing.length) {
       toast("필수 항목을 채워주세요");
-      sellForm[missing[0]].focus();
-      sellForm[missing[0]].scrollIntoView({ behavior: "smooth", block: "center" });
+      fieldOf(sellForm, missing[0]).focus();
+      fieldOf(sellForm, missing[0]).scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
     const btn = $("#sellSubmit");
     setBusy(btn, true, "올리는 중…");
     const fd = new FormData(sellForm);
     try {
+      let photoUrl = "";
+      const photoFile = fd.get("photo");
+      if (photoFile && photoFile.size) {
+        if (photoFile.size > 900000) { toast("사진이 너무 커요. 작은 사진으로 올려주세요"); return; }
+        photoUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(photoFile); });
+      }
       const row = await dbInsert("listings", {
         category: sellChoice.category, course: String(fd.get("course")).trim(),
         title: String(fd.get("title")).trim(), edition: String(fd.get("edition")).trim(),
@@ -872,6 +943,8 @@ function initEvents() {
         price: Number(fd.get("price")) || 0, list_price: Number(fd.get("listPrice")) || null,
         place: sellChoice.place, seller_id: actor.id, seller_nickname: actor.nickname,
         seller_verified: actor.verified, seller_rating: null, status: "available",
+        /* schema.sql에 사진 컬럼이 없어 Supabase 모드에서는 보내지 않는다 (데모 모드에서만 저장) */
+        ...(useSupabase || !photoUrl ? {} : { photo_url: photoUrl }),
       });
       if (useSupabase) listings.unshift(row);
       sellForm.reset();
