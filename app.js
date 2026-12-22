@@ -1,0 +1,672 @@
+"use strict";
+/* 배재대 전공책 장터 — 정적 사이트 + Supabase (미설정 시 localStorage 데모) */
+
+const CONDITIONS = ["깨끗함", "필기 있음", "한두 페이지 필기", "밑줄 있음", "형광펜 있음", "페이지 찍힘", "물자국/자국 있음", "표지 사용감", "부록 있음", "부록 없음"];
+const PLACES = ["학생회관 1층 로비", "도서관 입구", "정문 경비실 앞", "기숙사 로비", "협의"];
+const COVER_COLORS = ["#ff6f0f", "#1c6fe8", "#00a05a", "#7c4dff", "#e0316b", "#0f8b8d", "#b7791f", "#3f51b5"];
+const STATUS_LABEL = {
+  requested: "구매 신청", accepted: "수락됨 · 결제 대기", paid: "안전결제 보관 중",
+  dropped: "놔두기 완료 · 수령 대기", completed: "거래 완료",
+  disputed: "문제 신고 · 정산 보류", cancelled: "취소됨", refunded: "환불됨",
+};
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const won = (n) => Number(n || 0).toLocaleString("ko-KR") + "원";
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+const nowIso = () => new Date().toISOString();
+
+/* ---------- 사용자 (닉네임 기반 간이 구분) ---------- */
+function loadActor() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bbm_actor") || "null");
+    if (saved && saved.id) return saved;
+  } catch (_) {}
+  const actor = { id: uid(), nickname: "배재학생" + Math.floor(100 + Math.random() * 900), verified: false, email: "" };
+  localStorage.setItem("bbm_actor", JSON.stringify(actor));
+  return actor;
+}
+let actor = loadActor();
+function saveActor() { localStorage.setItem("bbm_actor", JSON.stringify(actor)); }
+
+/* ---------- 데이터 계층 ---------- */
+const cfg = window.APP_CONFIG || {};
+const useSupabase = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
+const sb = useSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
+
+let listings = [], wants = [], requests = [], messages = [];
+let favorites = new Set(JSON.parse(localStorage.getItem("bbm_favs") || "[]"));
+let category = "all", sortBy = "latest", query = "", currentTab = "market";
+let openRequestId = null;
+
+function seedDemo() {
+  const mk = (course, title, edition, grade, cond, price, listPrice, cat, seller, rating) => ({
+    id: uid(), category: cat, course, title, edition, grade, conditions: cond,
+    description: "", price, list_price: listPrice, place: PLACES[0],
+    seller_id: "demo-" + seller, seller_nickname: seller, seller_verified: true, seller_rating: rating,
+    status: "available", created_at: nowIso(),
+  });
+  return {
+    listings: [
+      mk("식품유통론", "식품유통론", "3판", "상", ["한두 페이지 필기", "깨끗함"], 12000, 28000, "전공", "조리과선배", 4.8),
+      mk("식품화학", "식품화학", "2판", "중", ["밑줄 있음", "페이지 찍힘"], 15000, 34000, "전공", "영양학과3학년", 4.6),
+      mk("생애주기영양학", "생애주기영양학", "2024년판", "최상", ["깨끗함", "부록 있음"], 18000, 32000, "전공", "복수전공러", 5.0),
+      mk("식생활관리", "식생활관리", "개정판", "상", ["형광펜 있음"], 10000, 24000, "전공", "배재맛집러", 4.7),
+      mk("조리원리", "조리원리", "4판", "중", ["필기 있음", "표지 사용감"], 9000, 26000, "전공", "칼잡이", 4.5),
+      mk("대학영어", "대학영어 리딩", "2025년판", "최상", ["깨끗함"], 8000, 21000, "교양", "교양수집가", 4.9),
+      mk("심리학개론", "심리학의 이해", "5판", "상", ["한두 페이지 필기"], 11000, 25000, "교양", "마음읽기", 4.8),
+      mk("컴퓨터활용", "컴퓨터활용능력 1급 필기", "2026년판", "하", ["필기 있음", "물자국/자국 있음", "페이지 찍힘"], 6000, 30000, "교양", "자격증사냥꾼", 4.3),
+    ],
+    wants: [
+      { id: uid(), course: "식품미생물학", title: "식품미생물학", max_price: 15000, note: "깨끗한 거면 바로 살게요", buyer_id: "demo-w1", buyer_nickname: "새내기", created_at: nowIso() },
+      { id: uid(), course: "영양교육", title: "영양교육 및 상담", max_price: 12000, note: "판수 상관없어요", buyer_id: "demo-w2", buyer_nickname: "영양이", created_at: nowIso() },
+    ],
+    requests: [], messages: [],
+  };
+}
+function loadDemo() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("bbm_demo_v1") || "null");
+    if (saved && Array.isArray(saved.listings)) return saved;
+  } catch (_) {}
+  const seeded = seedDemo();
+  localStorage.setItem("bbm_demo_v1", JSON.stringify(seeded));
+  return seeded;
+}
+function saveDemo() {
+  if (!useSupabase) localStorage.setItem("bbm_demo_v1", JSON.stringify({ listings, wants, requests, messages }));
+}
+
+async function loadAll() {
+  if (useSupabase) {
+    const [l, w, r] = await Promise.all([
+      sb.from("listings").select("*").order("created_at", { ascending: false }),
+      sb.from("wants").select("*").order("created_at", { ascending: false }),
+      sb.from("requests").select("*").or(`buyer_id.eq.${actor.id},seller_id.eq.${actor.id}`).order("created_at", { ascending: false }),
+    ]);
+    if (l.error) throw l.error;
+    listings = l.data || []; wants = w.data || []; requests = r.data || [];
+    if (requests.length) {
+      const m = await sb.from("messages").select("*").in("request_id", requests.map((x) => x.id)).order("created_at", { ascending: true });
+      messages = m.data || [];
+    } else messages = [];
+  } else {
+    const demo = loadDemo();
+    listings = demo.listings; wants = demo.wants; requests = demo.requests; messages = demo.messages;
+  }
+}
+
+async function dbInsert(table, row) {
+  if (useSupabase) {
+    const { data, error } = await sb.from(table).insert(row).select().single();
+    if (error) throw error;
+    return data;
+  }
+  const local = { ...row, id: row.id || uid(), created_at: row.created_at || nowIso() };
+  ({ listings, wants, requests, messages })[table].unshift(local);
+  if (table === "messages") messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  saveDemo();
+  return local;
+}
+async function dbUpdate(table, id, patch) {
+  if (useSupabase) {
+    const { data, error } = await sb.from(table).update(patch).eq("id", id).select().single();
+    if (error) throw error;
+    return data;
+  }
+  const arr = ({ listings, wants, requests, messages })[table];
+  const idx = arr.findIndex((x) => x.id === id);
+  if (idx >= 0) arr[idx] = { ...arr[idx], ...patch };
+  saveDemo();
+  return arr[idx];
+}
+async function refresh(silent) {
+  try { await loadAll(); renderAll(); if (!silent) toast("새로고침했어요"); }
+  catch (e) { console.error(e); toast("불러오기에 실패했어요. Supabase 설정을 확인해주세요"); }
+}
+
+/* ---------- 공통 UI ---------- */
+let toastTimer;
+function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg; el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+}
+function coverColor(seed) {
+  let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return COVER_COLORS[h % COVER_COLORS.length];
+}
+function discountPct(l) {
+  if (!l.list_price || l.list_price <= l.price) return 0;
+  return Math.round((1 - l.price / l.list_price) * 100);
+}
+function timeLabel(iso) {
+  const d = new Date(iso); if (isNaN(d)) return "";
+  const diff = Date.now() - d.getTime();
+  if (diff < 3600e3) return Math.max(1, Math.floor(diff / 60e3)) + "분 전";
+  if (diff < 86400e3) return Math.floor(diff / 3600e3) + "시간 전";
+  return d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+}
+function conditionTags(l) {
+  return (l.conditions || []).map((c) => {
+    const cls = c === "깨끗함" || c === "부록 있음" ? "tag good" : (c.includes("자국") || c.includes("찍힘") ? "tag warn" : "tag");
+    return `<span class="${cls}">${esc(c)}</span>`;
+  }).join("");
+}
+function listingCard(l) {
+  const pct = discountPct(l);
+  const fav = favorites.has(l.id);
+  return `<article class="listing-card" data-open-listing="${l.id}" role="button" tabindex="0">
+    <div class="cover" style="background:${coverColor(l.title + l.course)}">
+      <span class="cover-course">${esc(l.course)}</span>
+      <span class="cover-title">${esc(l.title)}</span>
+      <span class="cover-edition">${esc(l.edition || "")}</span>
+    </div>
+    <div class="listing-main">
+      <div class="listing-top">
+        <div>
+          <div class="course-label">${esc(l.category)} · ${esc(l.course)}</div>
+          <div class="listing-title">${esc(l.title)}</div>
+          <div class="meta-line">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")} · ${esc(l.seller_nickname || "")}${l.seller_verified ? ' <span class="verified">학교인증</span>' : ""} · ${timeLabel(l.created_at)}</div>
+        </div>
+        <button class="fav-btn ${fav ? "on" : ""}" data-fav="${l.id}" type="button" aria-label="찜">${fav ? "♥" : "♡"}</button>
+      </div>
+      <div class="tag-row">${conditionTags(l)}${l.status !== "available" ? `<span class="tag warn">${l.status === "sold" ? "판매완료" : "예약중"}</span>` : ""}</div>
+      <div class="price-row">
+        ${pct ? `<span class="discount">${pct}%</span>` : ""}
+        <span class="price">${won(l.price)}</span>
+        ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
+      </div>
+    </div>
+  </article>`;
+}
+
+/* ---------- 목록 렌더 ---------- */
+function visibleListings() {
+  let arr = listings.filter((l) => category === "all" || l.category === category);
+  if (query) {
+    const q = query.toLowerCase();
+    arr = arr.filter((l) => (l.course + " " + l.title).toLowerCase().includes(q));
+  }
+  const by = {
+    latest: (a, b) => String(b.created_at).localeCompare(String(a.created_at)),
+    priceAsc: (a, b) => a.price - b.price,
+    priceDesc: (a, b) => b.price - a.price,
+    discount: (a, b) => discountPct(b) - discountPct(a),
+  };
+  return arr.sort(by[sortBy] || by.latest);
+}
+function renderMarket() {
+  const arr = visibleListings();
+  $("#listingList").innerHTML = arr.map(listingCard).join("");
+  $("#emptyMarket").classList.toggle("hidden", arr.length > 0);
+  $("#resultCount").textContent = query ? `'${query}' 검색 결과 ${arr.length}권` : `매물 ${arr.length}권`;
+}
+function renderWants() {
+  $("#wantList").innerHTML = wants.map((w) => `<article class="want-card">
+    <span class="status-pill wait">구해요</span>
+    <h3>${esc(w.title)}</h3>
+    <p class="meta-line">${esc(w.course)} · 희망가 ${w.max_price ? won(w.max_price) + " 이하" : "협의"} · ${esc(w.buyer_nickname)} · ${timeLabel(w.created_at)}</p>
+    ${w.note ? `<p class="small-text">${esc(w.note)}</p>` : ""}
+    <div class="card-actions">
+      <button class="secondary-btn" data-want-sell="${w.id}" type="button">이 책 팔기</button>
+    </div>
+  </article>`).join("");
+  $("#emptyWants").classList.toggle("hidden", wants.length > 0);
+}
+function myRequests() {
+  return requests.filter((r) => r.buyer_id === actor.id || r.seller_id === actor.id);
+}
+function renderTrades() {
+  const mine = myRequests();
+  $("#tradeList").innerHTML = mine.map((r) => {
+    const role = r.buyer_id === actor.id ? "구매" : "판매";
+    const other = r.buyer_id === actor.id ? r.seller_nickname : r.buyer_nickname;
+    const cls = r.status === "completed" ? "done" : (r.status === "disputed" ? "warn" : "wait");
+    return `<article class="trade-card">
+      <span class="status-pill ${cls}">${STATUS_LABEL[r.status] || r.status}</span>
+      <h3>${esc(r.listing_title || "책")}</h3>
+      <p class="meta-line">${role} · 상대 ${esc(other || "")} · ${won(r.offer_price)} · ${timeLabel(r.created_at)}</p>
+      <div class="card-actions">
+        <button class="primary-btn" data-open-trade="${r.id}" type="button">거래방 열기</button>
+      </div>
+    </article>`;
+  }).join("");
+  $("#emptyTrades").classList.toggle("hidden", mine.length > 0);
+  const active = mine.filter((r) => !["completed", "cancelled", "refunded"].includes(r.status)).length;
+  const badge = $("#tradeBadge");
+  badge.textContent = active; badge.classList.toggle("hidden", active === 0);
+}
+function renderFavorites() {
+  const arr = listings.filter((l) => favorites.has(l.id));
+  $("#favoriteList").innerHTML = arr.map(listingCard).join("");
+  $("#emptyFavorites").classList.toggle("hidden", arr.length > 0);
+}
+function renderProfileBtn() {
+  $("#profileBtn").textContent = actor.nickname + (actor.verified ? " ✓" : "");
+  const mode = $("#modeLabel");
+  mode.textContent = useSupabase ? "실시간 공유 모드 (Supabase 연결됨)" : "데모 모드 · 내 브라우저에만 저장돼요";
+  mode.classList.toggle("live", useSupabase);
+}
+function renderAll() { renderMarket(); renderWants(); renderTrades(); renderFavorites(); renderProfileBtn(); }
+
+/* ---------- 오버레이 시트 ---------- */
+function openSheet(title, bodyHtml, footerHtml) {
+  $("#sheetTitle").textContent = title;
+  $("#sheetBody").innerHTML = bodyHtml;
+  const footer = $("#sheetFooter");
+  if (footerHtml) { footer.innerHTML = footerHtml; footer.classList.remove("hidden"); }
+  else { footer.innerHTML = ""; footer.classList.add("hidden"); }
+  $("#overlay").classList.remove("hidden");
+  $("#sheetBody").scrollTop = 0;
+}
+function closeSheet() {
+  $("#overlay").classList.add("hidden");
+  openRequestId = null;
+}
+$("#sheetBack").addEventListener("click", closeSheet);
+$("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeSheet(); });
+
+/* ---------- 매물 상세 ---------- */
+function openListing(id) {
+  const l = listings.find((x) => x.id === id);
+  if (!l) return;
+  const pct = discountPct(l);
+  const sameCourse = listings.filter((x) => x.course === l.course && x.id !== l.id && x.status === "available");
+  const avg = sameCourse.length ? Math.round(sameCourse.reduce((s, x) => s + x.price, 0) / sameCourse.length) : null;
+  const mine = l.seller_id === actor.id;
+  const existing = requests.find((r) => r.listing_id === l.id && r.buyer_id === actor.id && !["cancelled", "refunded"].includes(r.status));
+  openSheet("매물 상세", `<div class="detail">
+    <div class="detail-cover" style="background:${coverColor(l.title + l.course)}">
+      <span>${esc(l.course)}</span>
+      <span class="cover-title">${esc(l.title)}</span>
+      <span>${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</span>
+    </div>
+    <div class="course-label">${esc(l.category)} · ${esc(l.course)}</div>
+    <h2>${esc(l.title)}</h2>
+    <p class="meta-line">${timeLabel(l.created_at)} 등록 · 희망 장소 ${esc(l.place || "협의")}</p>
+    <div class="tag-row">${conditionTags(l)}</div>
+    ${l.description ? `<div class="info-card"><h3>판매자 설명</h3><p class="small-text" style="font-size:14px;color:var(--text)">${esc(l.description)}</p></div>` : ""}
+    <div class="info-card"><h3>책 정보</h3>
+      <div class="info-row"><span>판수</span><strong>${esc(l.edition || "-")}</strong></div>
+      <div class="info-row"><span>상태 등급</span><strong>${esc(l.grade || "-")}</strong></div>
+      <div class="info-row"><span>정가</span><strong>${l.list_price ? won(l.list_price) : "-"}</strong></div>
+      ${avg ? `<div class="info-row"><span>같은 강의 평균가</span><strong>${won(avg)} (${sameCourse.length}권)</strong></div>` : ""}
+    </div>
+    <div class="notice warn"><strong>판수 확인:</strong> 수업에서 쓰는 판수와 같은지 꼭 확인하세요. 구판이면 과제·페이지가 다를 수 있어요.</div>
+    <div class="info-card"><div class="seller-row">
+      <div class="avatar">${esc((l.seller_nickname || "?").slice(0, 1))}</div>
+      <div>
+        <strong>${esc(l.seller_nickname || "")}</strong>
+        ${l.seller_verified ? '<span class="verified"> 학교 이메일 인증</span>' : ""}
+        <div class="meta-line">${l.seller_rating ? "평점 " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}</div>
+      </div>
+    </div></div>
+    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청 → 판매자 수락 → 안전결제(모의, 돈은 플랫폼 보관) → 판매자가 지정 장소에 놔두고 사진 인증 → 수령 확인 후 정산. 책이 없으면 문제 알리기로 정산을 보류할 수 있어요.</div>
+  </div>`, `
+    <button class="secondary-btn" data-fav="${l.id}" type="button">${favorites.has(l.id) ? "♥ 찜" : "♡ 찜"}</button>
+    <div class="footer-price"><strong>${won(l.price)}</strong><span>${pct ? pct + "% 할인" : ""}</span></div>
+    ${mine ? `<button class="primary-btn" data-go-trades type="button">내 매물 · 거래함</button>`
+      : existing ? `<button class="primary-btn" data-open-trade="${existing.id}" type="button">거래방 열기</button>`
+      : l.status !== "available" ? `<button class="primary-btn" disabled type="button">${l.status === "sold" ? "판매완료" : "예약중"}</button>`
+      : `<button class="primary-btn" data-buy="${l.id}" type="button">구매 신청</button>`}
+  `);
+}
+
+/* ---------- 구매 신청 / 가격 제안 ---------- */
+function openBuyForm(id) {
+  const l = listings.find((x) => x.id === id);
+  if (!l) return;
+  openSheet("구매 신청", `<form id="buyForm" class="form-card">
+    <p class="small-text" style="font-size:14px;color:var(--text)"><strong>${esc(l.title)}</strong> · ${esc(l.course)} · ${esc(l.edition || "")}</p>
+    <label>제안 가격(원)
+      <input name="offerPrice" type="number" min="0" step="500" value="${l.price}" required />
+    </label>
+    <p class="form-note">판매가 ${won(l.price)} 그대로 신청하거나, 가격을 제안할 수 있어요. 판매자가 수락하면 거래방이 열려요.</p>
+    <label>판매자에게 한마디
+      <input name="message" placeholder="예: 오늘 바로 결제할게요" />
+    </label>
+    <button class="primary-btn full" type="submit">구매 신청하기</button>
+  </form>`);
+  $("#buyForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const req = await dbInsert("requests", {
+        listing_id: l.id, listing_title: l.title,
+        buyer_id: actor.id, buyer_nickname: actor.nickname,
+        seller_id: l.seller_id, seller_nickname: l.seller_nickname,
+        offer_price: Number(fd.get("offerPrice")) || l.price,
+        status: "requested", place: l.place || PLACES[0],
+      });
+      if (!useSupabase) requests = requests; // demo already updated
+      else requests.unshift(req);
+      await addMessage(req.id, `구매 신청이 도착했어요. 제안가 ${won(req.offer_price)}`, true);
+      const msg = String(fd.get("message") || "").trim();
+      if (msg) await addMessage(req.id, msg, false);
+      toast("구매 신청했어요");
+      await refresh(true);
+      openTrade(req.id);
+    } catch (err) { console.error(err); toast("신청에 실패했어요"); }
+  });
+}
+async function addMessage(requestId, body, isSystem) {
+  const row = {
+    request_id: requestId, sender_id: isSystem ? "system" : actor.id,
+    sender_nickname: isSystem ? "시스템" : actor.nickname, body, is_system: Boolean(isSystem),
+  };
+  const saved = await dbInsert("messages", row);
+  if (useSupabase) messages.push(saved);
+  return saved;
+}
+
+/* ---------- 거래방 (진행 + 채팅) ---------- */
+const FLOW = [
+  ["requested", "구매 신청", "판매자가 수락하면 거래가 시작돼요"],
+  ["accepted", "판매자 수락", "구매자가 안전결제(모의)를 해요"],
+  ["paid", "안전결제 보관", "돈은 플랫폼이 보관해요. 판매자는 책을 놔둬요"],
+  ["dropped", "지정 장소 놔두기", "사진 인증 후 구매자가 가져가요"],
+  ["completed", "수령 확인 · 정산", "구매자가 확인하면 판매자에게 정산돼요"],
+];
+function stepIndex(status) {
+  if (status === "disputed") return 3;
+  if (["cancelled", "refunded"].includes(status)) return -1;
+  return FLOW.findIndex((f) => f[0] === status);
+}
+function openTrade(id) {
+  const r = requests.find((x) => x.id === id);
+  if (!r) { toast("거래를 찾을 수 없어요"); return; }
+  openRequestId = id;
+  const isBuyer = r.buyer_id === actor.id;
+  const isSeller = r.seller_id === actor.id;
+  const demoOther = !useSupabase && String(isBuyer ? r.seller_id : r.buyer_id).startsWith("demo-");
+  const idx = stepIndex(r.status);
+  const steps = FLOW.map((f, i) => `<div class="step ${idx > i || r.status === "completed" ? "done" : i === idx ? "current" : ""}">
+      <div class="step-dot">${idx > i || r.status === "completed" ? "✓" : i + 1}</div>
+      <div class="step-body"><strong>${f[1]}</strong><p>${f[2]}</p></div>
+    </div>`).join("");
+
+  let actions = "";
+  if (r.status === "requested") {
+    if (isSeller) actions = `<button class="primary-btn" data-act="accept" type="button">수락하기</button><button class="danger-btn" data-act="cancel" type="button">거절</button>`;
+    else if (isBuyer) actions = `${demoOther ? `<button class="secondary-btn" data-act="accept" type="button">판매자 수락 체험</button>` : ""}<button class="danger-btn" data-act="cancel" type="button">신청 취소</button>`;
+  } else if (r.status === "accepted") {
+    if (isBuyer) actions = `<button class="primary-btn" data-act="pay" type="button">안전결제 하기 (모의)</button>`;
+    else actions = `<p class="small-text">구매자 결제를 기다리는 중이에요.</p>`;
+  } else if (r.status === "paid") {
+    if (isSeller || demoOther) actions = `<button class="primary-btn" data-act="dropForm" type="button">${demoOther && isBuyer ? "판매자 놔두기 체험" : "책 놔두고 사진 인증"}</button>`;
+    else actions = `<p class="small-text">판매자가 지정 장소에 책을 놔두길 기다리는 중이에요.</p>`;
+  } else if (r.status === "dropped") {
+    if (isBuyer) actions = `<button class="primary-btn" data-act="confirm" type="button">수령 완료 · 정산하기</button><button class="danger-btn" data-act="dispute" type="button">문제 알리고 정산 보류</button>`;
+    else actions = `<p class="small-text">구매자 수령 확인을 기다리는 중이에요.</p>`;
+  } else if (r.status === "disputed") {
+    actions = `<div class="notice warn" style="margin:0"><strong>정산 보류 중.</strong> 책이 없거나 상태가 달라서 문제가 신고됐어요. 아래 채팅으로 상대와 얘기해보세요.</div>
+      ${isSeller ? `<button class="danger-btn" data-act="refund" type="button">환불에 동의하기</button>` : ""}
+      ${isBuyer ? `<button class="secondary-btn" data-act="undispute" type="button">문제 해결됨 · 보류 풀기</button>` : ""}`;
+  } else if (r.status === "completed") {
+    actions = `<div class="notice safe" style="margin:0"><strong>거래 완료.</strong> 판매자에게 ${won(r.offer_price)} 정산됐어요 (모의).</div>
+      ${isBuyer && !r.review_rating ? `<div class="card-actions">${[5, 4, 3].map((n) => `<button class="secondary-btn" data-review="${n}" type="button">★ ${n} 후기</button>`).join("")}</div>` : ""}`;
+  }
+
+  const chat = messages.filter((m) => m.request_id === id).map((m) => {
+    if (m.is_system) return `<div class="msg system">${esc(m.body)}</div>`;
+    const mine = m.sender_id === actor.id;
+    return `<div class="msg ${mine ? "mine" : "theirs"}"><div class="msg-meta">${esc(m.sender_nickname)} · ${timeLabel(m.created_at)}</div>${esc(m.body)}</div>`;
+  }).join("") || `<p class="small-text">아직 메시지가 없어요. 책이 없거나 못 찾을 때 여기서 연락하세요.</p>`;
+
+  openSheet("거래방", `
+    <span class="status-pill ${r.status === "completed" ? "done" : r.status === "disputed" ? "warn" : "wait"}">${STATUS_LABEL[r.status] || r.status}</span>
+    <h2 style="margin:8px 0 4px;font-size:20px">${esc(r.listing_title || "책")}</h2>
+    <p class="meta-line">${isBuyer ? "구매" : "판매"} · 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)} · ${won(r.offer_price)} · 지정 장소 ${esc(r.place || "협의")}</p>
+    ${r.drop_note || r.drop_time ? `<div class="notice safe"><strong>놔두기 정보:</strong> ${esc(r.place || "")} ${r.drop_time ? "· " + esc(r.drop_time) : ""}${r.drop_note ? "<br>" + esc(r.drop_note) : ""}${r.drop_photo ? `<img class="photo-preview" src="${esc(r.drop_photo)}" alt="놔두기 사진" />` : ""}</div>` : ""}
+    <div class="info-card"><h3>거래 진행</h3><div class="steps">${steps}</div>
+      <div class="card-actions" style="flex-direction:column;align-items:stretch">${actions}</div>
+    </div>
+    <div class="info-card"><h3>거래 채팅</h3>
+      <p class="small-text" style="margin-top:-4px">전화번호·인스타 없이 이 거래 안에서만 연락해요. 책이 없어지거나 못 찾으면 여기서 바로 말하세요.</p>
+      <div class="chat-wrap" id="chatWrap">${chat}</div>
+    </div>`,
+    `<form id="chatForm" class="chat-input-row">
+       <input name="body" placeholder="메시지 입력" autocomplete="off" />
+       <button type="submit">보내기</button>
+     </form>`);
+
+  const wrap = $("#chatWrap");
+  if (wrap) wrap.scrollTop = wrap.scrollHeight;
+  $("#sheetBody").scrollTop = $("#sheetBody").scrollHeight;
+
+  $("#chatForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = e.target.body;
+    const body = input.value.trim();
+    if (!body) return;
+    input.value = "";
+    try {
+      await addMessage(id, body, false);
+      if (!useSupabase && demoOther) {
+        const reply = { request_id: id, sender_id: isBuyer ? r.seller_id : r.buyer_id, sender_nickname: isBuyer ? r.seller_nickname : r.buyer_nickname, body: "네, 확인했어요!", is_system: false };
+        await dbInsert("messages", reply);
+      }
+      openTrade(id);
+    } catch (err) { console.error(err); toast("메시지 전송에 실패했어요"); }
+  });
+
+  $$("[data-act]", $("#sheetBody")).forEach((btn) => btn.addEventListener("click", () => tradeAction(r, btn.dataset.act)));
+  $$("[data-review]", $("#sheetBody")).forEach((btn) => btn.addEventListener("click", async () => {
+    await dbUpdate("requests", r.id, { review_rating: Number(btn.dataset.review) });
+    await addMessage(r.id, `구매자가 ★${btn.dataset.review} 후기를 남겼어요`, true);
+    toast("후기를 남겼어요");
+    await refresh(true); openTrade(r.id);
+  }));
+}
+
+async function setRequestStatus(r, status, systemMsg, listingStatus) {
+  const updated = await dbUpdate("requests", r.id, { status });
+  if (useSupabase) Object.assign(r, updated);
+  if (listingStatus && r.listing_id) {
+    await dbUpdate("listings", r.listing_id, { status: listingStatus });
+    const l = listings.find((x) => x.id === r.listing_id);
+    if (l) l.status = listingStatus;
+  }
+  if (systemMsg) await addMessage(r.id, systemMsg, true);
+  await refresh(true);
+  openTrade(r.id);
+}
+async function tradeAction(r, act) {
+  try {
+    if (act === "accept") await setRequestStatus(r, "accepted", "판매자가 수락했어요. 구매자는 안전결제(모의)를 해주세요", "reserved");
+    else if (act === "cancel") await setRequestStatus(r, "cancelled", "거래가 취소됐어요", "available");
+    else if (act === "pay") await setRequestStatus(r, "paid", `안전결제 ${won(r.offer_price)} 보관 중이에요 (모의). 판매자는 지정 장소에 책을 놔둬주세요`);
+    else if (act === "confirm") await setRequestStatus(r, "completed", "구매자가 수령을 확인했어요. 판매자에게 정산됐어요 (모의)", "sold");
+    else if (act === "dispute") await setRequestStatus(r, "disputed", "구매자가 문제를 알렸어요. 정산이 보류됐어요. 채팅으로 확인해주세요");
+    else if (act === "undispute") await setRequestStatus(r, "dropped", "문제가 해결돼서 정산 보류가 풀렸어요");
+    else if (act === "refund") await setRequestStatus(r, "refunded", "판매자가 환불에 동의했어요. 구매자에게 환불됐어요 (모의)", "available");
+    else if (act === "dropForm") openDropForm(r);
+  } catch (err) { console.error(err); toast("처리에 실패했어요"); }
+}
+function openDropForm(r) {
+  openSheet("책 놔두기", `<form id="dropForm" class="form-card">
+    <label>지정 장소
+      <select name="place">${PLACES.map((p) => `<option ${p === r.place ? "selected" : ""}>${p}</option>`).join("")}</select>
+    </label>
+    <label>놔둘 시간
+      <input name="dropTime" placeholder="예: 오늘 오후 3시" required />
+    </label>
+    <label>위치 설명
+      <input name="dropNote" placeholder="예: 로비 의자 옆, 거래 코드 메모 붙여뒀어요" />
+    </label>
+    <label>사진 인증 (선택)
+      <input name="photo" type="file" accept="image/*" />
+    </label>
+    <p class="form-note">사진은 분쟁이 생겼을 때 증거가 돼요. 책에 거래 상대 닉네임 메모를 붙여두면 찾기 쉬워요.</p>
+    <button class="primary-btn full" type="submit">놔두기 완료</button>
+  </form>`);
+  $("#dropForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const file = fd.get("photo");
+    let photoData = "";
+    if (file && file.size) {
+      if (file.size > 900000) { toast("사진이 너무 커요. 작은 사진으로 올려주세요"); return; }
+      photoData = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(file); });
+    }
+    try {
+      const patch = { status: "dropped", place: String(fd.get("place")), drop_time: String(fd.get("dropTime")), drop_note: String(fd.get("dropNote") || ""), drop_photo: photoData };
+      const updated = await dbUpdate("requests", r.id, patch);
+      if (useSupabase) Object.assign(r, updated);
+      await addMessage(r.id, `판매자가 ${patch.place}에 책을 놔뒀어요 (${patch.drop_time}). 가져간 뒤 수령 완료를 눌러주세요`, true);
+      toast("놔두기 완료");
+      await refresh(true); openTrade(r.id);
+    } catch (err) { console.error(err); toast("저장에 실패했어요"); }
+  });
+}
+
+/* ---------- 구해요 / 프로필 ---------- */
+function openWantForm(prefill) {
+  openSheet("구해요 올리기", `<form id="wantForm" class="form-card">
+    <label>강의명 *<input name="course" required value="${esc(prefill?.course || "")}" placeholder="예: 식품미생물학" /></label>
+    <label>책 제목 *<input name="title" required value="${esc(prefill?.title || "")}" placeholder="예: 식품미생물학" /></label>
+    <label>희망 가격 이하(원)<input name="maxPrice" type="number" min="0" step="500" placeholder="15000" /></label>
+    <label>메모<input name="note" placeholder="예: 깨끗한 거면 바로 살게요" /></label>
+    <button class="primary-btn full" type="submit">구해요 올리기</button>
+  </form>`);
+  $("#wantForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const row = await dbInsert("wants", {
+        course: String(fd.get("course")).trim(), title: String(fd.get("title")).trim(),
+        max_price: Number(fd.get("maxPrice")) || null, note: String(fd.get("note") || "").trim(),
+        buyer_id: actor.id, buyer_nickname: actor.nickname,
+      });
+      if (useSupabase) wants.unshift(row);
+      toast("구해요를 올렸어요");
+      closeSheet(); switchTab("wants"); await refresh(true);
+    } catch (err) { console.error(err); toast("등록에 실패했어요"); }
+  });
+}
+function openProfile() {
+  openSheet("내 정보", `<form id="profileForm" class="form-card">
+    <label>닉네임<input name="nickname" required maxlength="20" value="${esc(actor.nickname)}" /></label>
+    <p class="form-note">지금은 닉네임 기반 간이 구분이에요. 같은 브라우저에서는 같은 사람으로 인식돼요. 실제 로그인은 추후 연동 예정이에요.</p>
+    <label>학교 이메일 (모의 인증)
+      <input name="email" type="email" placeholder="name@pcu.ac.kr" value="${esc(actor.email || "")}" />
+    </label>
+    ${actor.verified ? `<p class="form-note" style="background:var(--green-soft)">학교 이메일 인증 완료 배지가 표시 중이에요 (모의).</p>` : ""}
+    <button class="primary-btn full" type="submit">저장</button>
+    <button class="secondary-btn" id="verifyBtn" type="button">학교 이메일 인증하기 (모의)</button>
+    <p class="small-text">현재 모드: ${useSupabase ? "Supabase 실시간 공유" : "데모 (localStorage, 친구와 공유 안 됨)"}<br>실제 결제는 연동되지 않았고 모의로 표시돼요.</p>
+  </form>`);
+  $("#profileForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    actor.nickname = String(fd.get("nickname")).trim() || actor.nickname;
+    actor.email = String(fd.get("email") || "").trim();
+    saveActor(); renderAll(); toast("저장했어요"); closeSheet();
+  });
+  $("#verifyBtn").addEventListener("click", () => {
+    const email = $("#profileForm").email.value.trim();
+    if (!email.endsWith("@pcu.ac.kr")) { toast("@pcu.ac.kr 이메일로 인증할 수 있어요 (모의)"); return; }
+    actor.email = email; actor.verified = true; saveActor(); renderAll();
+    toast("학교 이메일 인증 완료 (모의)"); openProfile();
+  });
+}
+
+/* ---------- 탭 / 이벤트 ---------- */
+function switchTab(tab) {
+  currentTab = tab;
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + tab));
+  $$(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  window.scrollTo({ top: 0 });
+}
+function initEvents() {
+  $$(".nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+  $$(".segment-btn").forEach((b) => b.addEventListener("click", () => {
+    category = b.dataset.category;
+    $$(".segment-btn").forEach((x) => x.classList.toggle("active", x === b));
+    renderMarket();
+  }));
+  $$("#sortRow .chip[data-sort]").forEach((b) => b.addEventListener("click", () => {
+    sortBy = b.dataset.sort;
+    $$("#sortRow .chip[data-sort]").forEach((x) => x.classList.toggle("active", x === b));
+    renderMarket();
+  }));
+  $("#searchInput").addEventListener("input", (e) => {
+    query = e.target.value.trim();
+    $("#clearSearchBtn").classList.toggle("hidden", !query);
+    if (currentTab !== "market") switchTab("market");
+    renderMarket();
+  });
+  $("#clearSearchBtn").addEventListener("click", () => {
+    query = ""; $("#searchInput").value = ""; $("#clearSearchBtn").classList.add("hidden"); renderMarket();
+  });
+  $("#refreshBtn").addEventListener("click", () => refresh(false));
+  $("#profileBtn").addEventListener("click", openProfile);
+  $("#newWantBtn").addEventListener("click", () => openWantForm());
+
+  document.addEventListener("click", (e) => {
+    const fav = e.target.closest("[data-fav]");
+    if (fav) {
+      e.stopPropagation();
+      const id = fav.dataset.fav;
+      favorites.has(id) ? favorites.delete(id) : favorites.add(id);
+      localStorage.setItem("bbm_favs", JSON.stringify([...favorites]));
+      renderAll();
+      if (!$("#overlay").classList.contains("hidden")) openListing(id);
+      return;
+    }
+    const buy = e.target.closest("[data-buy]");
+    if (buy) return openBuyForm(buy.dataset.buy);
+    const trade = e.target.closest("[data-open-trade]");
+    if (trade) return openTrade(trade.dataset.openTrade);
+    if (e.target.closest("[data-go-trades]")) { closeSheet(); return switchTab("trades"); }
+    if (e.target.closest("[data-go-sell]")) return switchTab("sell");
+    const wantSell = e.target.closest("[data-want-sell]");
+    if (wantSell) {
+      const w = wants.find((x) => x.id === wantSell.dataset.wantSell);
+      switchTab("sell");
+      if (w) { const f = $("#sellForm"); f.course.value = w.course; f.title.value = w.title; if (w.max_price) f.price.value = w.max_price; }
+      toast("구해요 책 정보를 채워뒀어요");
+      return;
+    }
+    const card = e.target.closest("[data-open-listing]");
+    if (card) openListing(card.dataset.openListing);
+  });
+
+  $("#conditionChecks").innerHTML = CONDITIONS.map((c) =>
+    `<label class="check-pill"><input type="checkbox" name="conditions" value="${esc(c)}" /><span>${esc(c)}</span></label>`).join("");
+
+  $("#sellForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const row = await dbInsert("listings", {
+        category: String(fd.get("category")), course: String(fd.get("course")).trim(),
+        title: String(fd.get("title")).trim(), edition: String(fd.get("edition")).trim(),
+        grade: String(fd.get("grade")), conditions: fd.getAll("conditions").map(String),
+        description: String(fd.get("description") || "").trim(),
+        price: Number(fd.get("price")) || 0, list_price: Number(fd.get("listPrice")) || null,
+        place: String(fd.get("place")), seller_id: actor.id, seller_nickname: actor.nickname,
+        seller_verified: actor.verified, seller_rating: null, status: "available",
+      });
+      if (useSupabase) listings.unshift(row);
+      e.target.reset();
+      toast("매물을 올렸어요");
+      switchTab("market"); await refresh(true);
+    } catch (err) { console.error(err); toast("등록에 실패했어요. Supabase 설정을 확인해주세요"); }
+  });
+
+  if (useSupabase) {
+    setInterval(async () => {
+      if ($("#overlay").classList.contains("hidden")) { await loadAll().catch(() => {}); renderAll(); }
+    }, 20000);
+  }
+}
+
+(async function init() {
+  initEvents();
+  renderProfileBtn();
+  await refresh(true);
+})();

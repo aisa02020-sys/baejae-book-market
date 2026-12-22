@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>배재대 전공책 장터</title>
+  <meta name="description" content="강의명으로 찾고, 안 만나고 거래하는 배재대 전공·교양 중고책 장터" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <div class="brand-row">
+        <div>
+          <h1>배재대 전공책 장터</h1>
+          <p id="modeLabel" class="mode-label">데모 모드</p>
+        </div>
+        <button id="profileBtn" class="profile-btn" type="button"></button>
+      </div>
+      <div class="search-row">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input id="searchInput" type="search" placeholder="강의명 또는 책 제목 검색" autocomplete="off" />
+        <button id="clearSearchBtn" class="clear-search hidden" type="button" aria-label="검색 지우기">×</button>
+      </div>
+      <div class="season-banner">
+        <strong>안 만나고 거래해요</strong>
+        <span>안전결제(모의) 후 지정 장소에 놔두고 사진 인증 → 수령 확인 후 정산</span>
+      </div>
+    </header>
+
+    <main id="main" class="main">
+      <!-- 장터 -->
+      <section id="view-market" class="view active">
+        <div class="segment" role="tablist" aria-label="분류">
+          <button class="segment-btn active" data-category="all" type="button">전체</button>
+          <button class="segment-btn" data-category="전공" type="button">전공</button>
+          <button class="segment-btn" data-category="교양" type="button">교양</button>
+        </div>
+        <div class="chip-row" id="sortRow">
+          <button class="chip active" data-sort="latest" type="button">최신순</button>
+          <button class="chip" data-sort="priceAsc" type="button">낮은 가격</button>
+          <button class="chip" data-sort="priceDesc" type="button">높은 가격</button>
+          <button class="chip" data-sort="discount" type="button">할인율순</button>
+          <button class="chip chip-refresh" id="refreshBtn" type="button">새로고침</button>
+        </div>
+        <p id="resultCount" class="result-count"></p>
+        <div id="listingList" class="listing-list"></div>
+        <div id="emptyMarket" class="empty hidden">
+          <p class="empty-title">아직 매물이 없어요</p>
+          <p>종강한 책부터 첫 매물로 올려보세요.</p>
+          <button class="primary-btn" data-go-sell type="button">책 팔기</button>
+        </div>
+      </section>
+
+      <!-- 구해요 -->
+      <section id="view-wants" class="view">
+        <div class="view-head">
+          <div>
+            <h2>구해요</h2>
+            <p>찾는 책이 없으면 올려두세요. 가진 사람이 연락할 수 있어요.</p>
+          </div>
+          <button id="newWantBtn" class="primary-btn small" type="button">+ 구해요</button>
+        </div>
+        <div id="wantList" class="want-list"></div>
+        <div id="emptyWants" class="empty hidden">
+          <p class="empty-title">구해요 글이 없어요</p>
+          <p>필요한 강의 책을 올려보세요.</p>
+        </div>
+      </section>
+
+      <!-- 책 팔기 -->
+      <section id="view-sell" class="view">
+        <div class="view-head">
+          <div>
+            <h2>책 팔기</h2>
+            <p>상태를 솔직하게 적을수록 거래가 빨라요.</p>
+          </div>
+        </div>
+        <form id="sellForm" class="form-card">
+          <label>분류
+            <select name="category" required>
+              <option value="전공">전공</option>
+              <option value="교양">교양</option>
+            </select>
+          </label>
+          <label>강의명 *
+            <input name="course" required placeholder="예: 식품유통론" />
+          </label>
+          <label>책 제목 *
+            <input name="title" required placeholder="예: 식품유통론" />
+          </label>
+          <div class="form-grid">
+            <label>판수 *
+              <input name="edition" required placeholder="예: 3판 / 2024년판" />
+            </label>
+            <label>상태 등급
+              <select name="grade">
+                <option>최상</option>
+                <option selected>상</option>
+                <option>중</option>
+                <option>하</option>
+              </select>
+            </label>
+          </div>
+          <fieldset class="check-fieldset">
+            <legend>상태 체크 (해당하는 것 모두)</legend>
+            <div class="check-grid" id="conditionChecks"></div>
+          </fieldset>
+          <label>상태 상세 설명
+            <textarea name="description" rows="3" placeholder="예: 한두 페이지 정도 필기 있어요. 표지 모서리 살짝 찍힘."></textarea>
+          </label>
+          <div class="form-grid">
+            <label>판매 가격(원) *
+              <input name="price" type="number" min="0" step="500" required placeholder="12000" />
+            </label>
+            <label>정가(원)
+              <input name="listPrice" type="number" min="0" step="500" placeholder="28000" />
+            </label>
+          </div>
+          <label>희망 지정 장소
+            <select name="place">
+              <option>학생회관 1층 로비</option>
+              <option>도서관 입구</option>
+              <option>정문 경비실 앞</option>
+              <option>기숙사 로비</option>
+              <option>협의</option>
+            </select>
+          </label>
+          <p class="form-note">거래는 안전결제(모의) 후 지정 장소에 놔두고 사진 인증하는 방식이에요. 실제 결제는 아직 연동되지 않았어요.</p>
+          <button class="primary-btn full" type="submit">매물 올리기</button>
+        </form>
+      </section>
+
+      <!-- 거래함 -->
+      <section id="view-trades" class="view">
+        <div class="view-head">
+          <div>
+            <h2>거래함</h2>
+            <p>구매 신청, 판매 수락, 채팅, 수령 확인을 여기서 해요.</p>
+          </div>
+        </div>
+        <div id="tradeList" class="trade-list"></div>
+        <div id="emptyTrades" class="empty hidden">
+          <p class="empty-title">아직 거래가 없어요</p>
+          <p>마음에 드는 책에 구매 신청을 해보세요.</p>
+        </div>
+      </section>
+
+      <!-- 찜 -->
+      <section id="view-favorites" class="view">
+        <div class="view-head">
+          <div>
+            <h2>찜한 책</h2>
+            <p>찜해둔 매물만 모아봤어요.</p>
+          </div>
+        </div>
+        <div id="favoriteList" class="listing-list"></div>
+        <div id="emptyFavorites" class="empty hidden">
+          <p class="empty-title">찜한 책이 없어요</p>
+          <p>장터에서 하트를 눌러보세요.</p>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="하단 메뉴">
+      <button class="nav-btn active" data-tab="market" type="button"><span>⌂</span>장터</button>
+      <button class="nav-btn" data-tab="wants" type="button"><span>◎</span>구해요</button>
+      <button class="nav-btn nav-sell" data-tab="sell" type="button"><span class="plus">+</span>책 팔기</button>
+      <button class="nav-btn" data-tab="trades" type="button"><span>▣</span>거래함<i id="tradeBadge" class="badge hidden"></i></button>
+      <button class="nav-btn" data-tab="favorites" type="button"><span>♥</span>찜</button>
+    </nav>
+  </div>
+
+  <!-- 상세 / 채팅 / 폼 오버레이 -->
+  <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-head">
+        <button id="sheetBack" class="icon-btn" type="button" aria-label="닫기">←</button>
+        <strong id="sheetTitle"></strong>
+        <span class="sheet-head-spacer"></span>
+      </div>
+      <div id="sheetBody" class="sheet-body"></div>
+      <div id="sheetFooter" class="sheet-footer hidden"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
