@@ -4,6 +4,12 @@
    기획: docs/PLAN.md / 디자인: docs/DESIGN.md */
 
 const CONDITIONS = ["깨끗함", "필기 있음", "한두 페이지 필기", "밑줄 있음", "형광펜 있음", "페이지 찍힘", "물자국/자국 있음", "표지 사용감", "부록 있음", "부록 없음"];
+/* AI 가격 추천: 정가 대비 상태 등급별 시작 비율(%) + 상태 항목별 가감(%p) */
+const GRADE_RATIO = { "최상": 70, "상": 60, "중": 50, "하": 40 };
+const CONDITION_DELTA = {
+  "깨끗함": 3, "필기 있음": -10, "한두 페이지 필기": -3, "밑줄 있음": -5, "형광펜 있음": -5,
+  "페이지 찍힘": -5, "물자국/자국 있음": -10, "표지 사용감": -5, "부록 있음": 2, "부록 없음": -5,
+};
 const PLACES = ["백산관 1층 로비", "21세기관 1층 로비", "정문 안내소 옆", "생활관(파이텔) 로비"];
 /* 거래 상태 키는 supabase/schema.sql 과 호환을 위해 그대로 두고, 표시 문구만 직접 이체 기준으로 쓴다.
    paid = 구매자가 이체를 마치고 판매자 확인을 기다리는 단계 (플랫폼이 돈을 보관하지 않음) */
@@ -1265,6 +1271,7 @@ function startEditListing(id) {
     });
   }
   $$("#conditionChecks input").forEach((c) => { c.checked = (l.conditions || []).includes(c.value); });
+  priceAuto = false; /* 이미 올라간 가격은 판매자가 정한 값으로 보고 자동으로 바꾸지 않는다 */
   $("#sellSubmit").textContent = "수정 저장하기";
   updateSellProgress(); updatePriceGuide();
   toast("수정할 내용을 고치고 저장해주세요");
@@ -1440,7 +1447,7 @@ function pickCover(c) {
   if (c.publisher && !String(fieldOf(f, "publisher").value).trim()) fieldOf(f, "publisher").value = c.publisher;
   if (c.listPrice && !String(fieldOf(f, "listPrice").value).trim()) {
     fieldOf(f, "listPrice").value = c.listPrice;
-    updateSellProgress();
+    updateSellProgress(); updatePriceSuggest();
   }
   renderCoverCandidates(); renderSelectedCover();
   $("#coverStatus").textContent = "이 표지로 올려요. 실물 사진을 같이 올리면 실물 사진이 먼저 보여요.";
@@ -1499,17 +1506,105 @@ function bindChoiceRow(containerId, key, onChange) {
     if (onChange) onChange();
   }));
 }
-function updatePriceGuide() {
-  const el = document.getElementById("priceGuide");
-  if (!el) return;
-  const course = String(fieldOf($("#sellForm"), "course").value).trim();
-  if (!course) { el.textContent = ""; return; }
-  const same = listings.filter((l) => l.course === course && l.status === "available" && l.id !== editingListingId);
-  if (!same.length) { el.textContent = `'${course}' 매물이 아직 없어요. 정가의 40~60% 정도가 보통 거래가예요.`; return; }
-  const prices = same.map((l) => l.price).sort((a, b) => a - b);
-  const avg = Math.round(prices.reduce((a, b) => a + b, 0) / prices.length);
-  el.textContent = `같은 강의 시세: ${same.length}권 · ${won(prices[0])}~${won(prices[prices.length - 1])} · 평균 ${won(avg)}`;
+/* ---------- AI 가격 추천 ----------
+   정가 × (등급 비율 + 상태 항목 가감) 으로 추천가를 실시간 계산한다.
+   판매자가 가격을 직접 고치기 전까지는 판매 가격칸이 추천가를 따라 움직이고,
+   빠르게(-10%p)/적정/천천히(+10%p) 선택도 상태 변경에 계속 반영된다. */
+let priceAuto = true;      // 판매 가격칸이 추천가를 자동으로 따라가는 중인지
+let priceOffset = 0;       // -10(빠르게 팔기) / 0(적정) / +10(천천히 팔기)
+let shownSuggestPrice = 0; // 숫자 전환 애니메이션용 직전 표시값
+function calcSuggestedRatio() {
+  const grade = sellChoice.grade || "상";
+  const base = GRADE_RATIO[grade] ?? 60;
+  const checked = $$("#conditionChecks input:checked").map((c) => c.value);
+  const parts = [`${grade} 등급 ${base}%`];
+  let ratio = base;
+  for (const c of CONDITIONS) {
+    if (!checked.includes(c)) continue;
+    /* '필기 있음'을 골랐으면 '한두 페이지 필기'는 이미 포함된 것으로 보고 중복 차감하지 않는다 */
+    if (c === "한두 페이지 필기" && checked.includes("필기 있음")) continue;
+    const d = CONDITION_DELTA[c] || 0;
+    if (!d) continue;
+    ratio += d;
+    parts.push(`${c} ${d > 0 ? "+" : ""}${d}%`);
+  }
+  const clamped = Math.min(85, Math.max(15, ratio));
+  return { grade, base, ratio: clamped, parts, clamped: clamped !== ratio };
 }
+const roundPrice = (n) => Math.max(500, Math.round(n / 100) * 100);
+function animateSuggestPrice(el, to) {
+  const from = shownSuggestPrice;
+  shownSuggestPrice = to;
+  if (!el) return;
+  if (!from || from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    el.textContent = won(to); return;
+  }
+  const start = performance.now(), dur = 320;
+  const tick = (t) => {
+    const p = Math.min(1, (t - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = won(Math.round((from + (to - from) * eased) / 100) * 100);
+    if (p < 1 && shownSuggestPrice === to) requestAnimationFrame(tick);
+    else el.textContent = won(to);
+  };
+  requestAnimationFrame(tick);
+}
+function updatePriceSuggest() {
+  const box = document.getElementById("priceSuggest");
+  if (!box) return;
+  const f = $("#sellForm");
+  const list = Number(fieldOf(f, "listPrice").value) || 0;
+  const { ratio, parts, clamped } = calcSuggestedRatio();
+  const course = String(fieldOf(f, "course").value).trim();
+  const same = course
+    ? listings.filter((l) => l.course === course && l.status === "available" && l.id !== editingListingId)
+    : [];
+  let marketLine = "";
+  if (same.length) {
+    const prices = same.map((l) => l.price).sort((a, b) => a - b);
+    const avg = Math.round(prices.reduce((a, b) => a + b, 0) / prices.length);
+    marketLine = `<p class="ps-market">같은 강의 시세 참고: ${same.length}권 · ${won(prices[0])}~${won(prices[prices.length - 1])} · 평균 ${won(avg)}</p>`;
+  }
+  const reason = `${parts.join(" · ")} → 정가의 ${ratio}%${clamped ? " (범위 조정)" : ""}`;
+  if (!list) {
+    shownSuggestPrice = 0;
+    box.innerHTML = `
+      <div class="ps-head"><span class="ps-badge">AI 가격 추천</span><span class="ps-ratio">지금 상태면 정가의 ${ratio}%</span></div>
+      <p class="ps-reason">${esc(reason)}</p>
+      <p class="ps-empty">정가를 적으면 추천 가격이 바로 계산돼요. 모르겠으면 표지를 자동으로 찾아보세요. 정가까지 같이 채워져요.</p>
+      <button class="secondary-btn ps-cover-btn" type="button" data-ps-cover>표지 찾아서 정가 채우기</button>
+      ${marketLine}`;
+    return;
+  }
+  const tiers = [
+    { offset: -10, label: "빠르게 팔기" },
+    { offset: 0, label: "적정 가격" },
+    { offset: 10, label: "천천히 팔기" },
+  ].map((t) => ({ ...t, ratio: Math.min(90, Math.max(10, ratio + t.offset)), price: roundPrice(list * Math.min(90, Math.max(10, ratio + t.offset)) / 100) }));
+  const chosen = tiers.find((t) => t.offset === priceOffset) || tiers[1];
+  if (priceAuto) {
+    fieldOf(f, "price").value = chosen.price;
+    updateSellProgress();
+  }
+  box.innerHTML = `
+    <div class="ps-head"><span class="ps-badge">AI 가격 추천</span><span class="ps-ratio">정가의 ${chosen.ratio}%</span></div>
+    <p class="ps-price" id="psPrice">${won(shownSuggestPrice || chosen.price)}</p>
+    <p class="ps-reason">${esc(reason)}${priceOffset ? ` · ${chosen.label} ${priceOffset > 0 ? "+" : ""}${priceOffset}%` : ""}</p>
+    <div class="ps-tiers" role="radiogroup" aria-label="추천 가격대">
+      ${tiers.map((t) => `
+        <button class="ps-tier ${priceAuto && t.offset === priceOffset ? "active" : ""}" type="button" role="radio"
+          aria-checked="${priceAuto && t.offset === priceOffset}" data-ps-offset="${t.offset}">
+          <span>${t.label}</span><strong>${won(t.price)}</strong>
+        </button>`).join("")}
+    </div>
+    ${priceAuto
+      ? `<p class="ps-note">상태를 바꾸면 추천 가격과 판매 가격이 같이 움직여요. 직접 고치고 싶으면 위 판매 가격칸에 입력하세요.</p>`
+      : `<p class="ps-note">직접 정한 가격이에요. 추천 가격으로 되돌리려면 위 가격대 중 하나를 눌러주세요.</p>`}
+    ${marketLine}`;
+  animateSuggestPrice(document.getElementById("psPrice"), chosen.price);
+}
+/* 기존 호출부 호환 */
+function updatePriceGuide() { updatePriceSuggest(); }
 function updateSellProgress() {
   const f = $("#sellForm");
   const required = ["course", "title", "price"];
@@ -1621,8 +1716,8 @@ function initEvents() {
       if (w) {
         const f = $("#sellForm");
         fieldOf(f, "course").value = w.course; fieldOf(f, "title").value = w.title;
-        if (w.max_price) fieldOf(f, "price").value = w.max_price;
-        updateSellProgress();
+        if (w.max_price) { fieldOf(f, "price").value = w.max_price; priceAuto = false; }
+        updateSellProgress(); updatePriceSuggest();
       }
       toast("구해요 책 정보를 채워뒀어요");
       return;
@@ -1632,12 +1727,15 @@ function initEvents() {
   });
 
   /* 책 팔기 폼 */
-  $("#conditionChecks").innerHTML = CONDITIONS.map((c) =>
-    `<label class="check-pill"><input type="checkbox" name="conditions" value="${esc(c)}" /><span>${esc(c)}</span></label>`).join("");
+  $("#conditionChecks").innerHTML = CONDITIONS.map((c) => {
+    const d = CONDITION_DELTA[c] || 0;
+    const delta = d ? ` <em class="cond-delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d}%</em>` : "";
+    return `<label class="check-pill"><input type="checkbox" name="conditions" value="${esc(c)}" /><span>${esc(c)}${delta}</span></label>`;
+  }).join("");
   $("#placeChoices").innerHTML = PLACES.map((p, i) =>
     `<button class="choice ${i === 0 ? "active" : ""}" data-value="${esc(p)}" type="button" role="radio" aria-checked="${i === 0}">${esc(p)}</button>`).join("");
   bindChoiceRow("categoryChoices", "category");
-  bindChoiceRow("gradeChoices", "grade");
+  bindChoiceRow("gradeChoices", "grade", updatePriceSuggest);
   bindChoiceRow("placeChoices", "place");
   const sellForm = $("#sellForm");
   $("#coverSearchBtn").addEventListener("click", onCoverSearch);
@@ -1646,8 +1744,25 @@ function initEvents() {
     if (b) pickCover(coverCandidates[Number(b.dataset.coverIdx)]);
   });
   $("#coverClearBtn").addEventListener("click", clearCover);
-  sellForm.addEventListener("input", () => { updateSellProgress(); updatePriceGuide(); });
-  updateSellProgress();
+  sellForm.addEventListener("input", (e) => {
+    /* 판매 가격을 직접 입력하면 자동 추천 따라가기를 멈춘다 (추천 자체는 계속 갱신) */
+    if (e.target && e.target.name === "price") priceAuto = false;
+    updateSellProgress(); updatePriceSuggest();
+  });
+  $("#priceSuggest").addEventListener("click", (e) => {
+    if (e.target.closest("[data-ps-cover]")) {
+      $("#coverSearchBtn").scrollIntoView({ behavior: "smooth", block: "center" });
+      onCoverSearch();
+      return;
+    }
+    const tier = e.target.closest("[data-ps-offset]");
+    if (tier) {
+      priceOffset = Number(tier.dataset.psOffset) || 0;
+      priceAuto = true;
+      updatePriceSuggest();
+    }
+  });
+  updateSellProgress(); updatePriceSuggest();
 
   sellForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1702,7 +1817,8 @@ function initEvents() {
       }
       sellForm.reset();
       clearCover();
-      updateSellProgress(); updatePriceGuide();
+      priceAuto = true; priceOffset = 0; shownSuggestPrice = 0;
+      updateSellProgress(); updatePriceSuggest();
       switchTab("market"); await refresh(true);
     } catch (err) {
       console.error(err);

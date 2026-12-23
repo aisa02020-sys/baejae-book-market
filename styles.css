@@ -466,3 +466,32 @@ body.ob-open{overflow:hidden}
 .text-btn{background:none;border:0;padding:6px 0 0;font-size:12.5px;font-weight:800;
   color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 @media (max-width:560px){.cover-candidates{grid-template-columns:repeat(2,1fr)}}
+
+/* ---------- AI 가격 추천 ---------- */
+.cond-delta{font-style:normal;font-size:11px;font-weight:800;margin-left:2px}
+.cond-delta.down{color:var(--accent)}
+.cond-delta.up{color:var(--green)}
+.check-pill input:checked+span .cond-delta{color:#f2d492}
+.price-suggest{border:1px solid var(--line2);background:linear-gradient(180deg,var(--card),var(--paper2));
+  border-radius:10px;padding:14px;display:grid;gap:8px}
+.price-suggest:empty{display:none}
+.ps-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ps-badge{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--paper);background:var(--green);
+  border-radius:999px;padding:4px 10px}
+.ps-ratio{font-size:12.5px;font-weight:800;color:var(--green)}
+.ps-price{font-family:var(--serif);font-size:30px;font-weight:900;line-height:1.1;margin:0;color:var(--ink);
+  font-variant-numeric:tabular-nums}
+.ps-reason{font-size:12.5px;color:var(--body);font-weight:600;margin:0;line-height:1.6}
+.ps-empty{font-size:13px;color:var(--body);margin:0;line-height:1.65}
+.ps-cover-btn{justify-self:start;min-height:42px;padding:9px 14px;font-size:13.5px}
+.ps-tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ps-tier{border:1px solid var(--line2);background:var(--card);border-radius:8px;padding:10px 6px;
+  display:grid;gap:3px;justify-items:center;transition:border-color .15s,background .15s,transform .15s}
+.ps-tier span{font-size:11.5px;font-weight:700;color:var(--muted)}
+.ps-tier strong{font-size:14.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.ps-tier.active{background:var(--ink);border-color:var(--ink)}
+.ps-tier.active span{color:var(--faint)}
+.ps-tier.active strong{color:var(--paper)}
+.ps-tier:active{transform:scale(.97)}
+.ps-note{font-size:12px;color:var(--muted);margin:0;line-height:1.6}
+.ps-market{font-size:12.5px;color:var(--green);font-weight:700;margin:0;line-height:1.6}

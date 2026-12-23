@@ -229,11 +229,11 @@
               </label>
               <label class="field">정가(원) <small class="optional">선택</small>
                 <input name="listPrice" type="number" inputmode="numeric" min="0" step="500" placeholder="28000" />
-                <small class="field-hint">적으면 할인율이 표시돼요.</small>
+                <small class="field-hint">적으면 상태에 맞는 추천 가격을 계산해줘요. 표지를 자동으로 찾으면 정가도 같이 채워져요.</small>
               </label>
             </div>
             <p class="price-preview" id="pricePreview" aria-live="polite"></p>
-            <p class="price-guide" id="priceGuide" aria-live="polite"></p>
+            <div class="price-suggest" id="priceSuggest" aria-live="polite"></div>
             <div class="field">
               <span class="field-label" id="placeLabel">희망 지정 장소</span>
               <div class="choice-row wrap" role="radiogroup" aria-labelledby="placeLabel" id="placeChoices"></div>
