@@ -6,8 +6,7 @@
 //    - Project URL  → supabaseUrl
 //    - anon public key → supabaseAnonKey  (service_role 키는 절대 넣지 마세요!)
 // 3) 비워 두면 연습 모드로 동작합니다 (이 기기에만 저장, 친구와 공유 안 됨).
-// 4) 실제 학교 이메일 인증은 Supabase Authentication → Email 설정이 추가로 필요합니다.
-//    (README 3-1단계 참고)
+// 4) 가입은 닉네임·학과·학년·전화번호 입력만으로 됩니다. 이메일/Auth 설정은 필요 없습니다.
 // 자세한 순서는 README.md 를 보세요.
 // ============================================================
 window.APP_CONFIG = {

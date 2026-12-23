@@ -173,9 +173,9 @@
             <label class="field">책 제목 <em class="req">필수</em>
               <input name="title" required placeholder="예: 식품유통론" autocomplete="off" />
             </label>
-            <label class="field">판수 <em class="req">필수</em>
-              <input name="edition" required placeholder="예: 3판 / 2024년판" autocomplete="off" />
-              <small class="field-hint">판수가 다르면 페이지·과제가 달라요. 표지나 앞쪽 판권면을 확인해주세요.</small>
+            <label class="field">판수 <small class="optional">선택</small>
+              <input name="edition" placeholder="예: 3판 / 2024년판 (모르면 비워두세요)" autocomplete="off" />
+              <small class="field-hint">알면 적어주세요. 판수가 다르면 페이지·과제가 다를 수 있어요. 모르면 비워둬도 돼요.</small>
             </label>
             <label class="field">책 실물 사진 <small class="optional">선택이지만 권장</small>
               <input name="photo" type="file" accept="image/*" />
@@ -270,8 +270,8 @@
 
       <footer class="site-footer">
         <div class="f-logo">배재북장</div>
-        <p>배재대학교 전공책 중고거래 · 학교 인증 판매자에게 직접 이체하는 비대면 거래</p>
-        <p>플랫폼은 돈을 보관하지 않아요. 계좌는 구매 신청이 수락된 거래방에서만 안내되고, 전화번호·인스타는 거래방 밖으로 공개되지 않아요. 학교 이메일 인증이 완료된 사람만 거래할 수 있어요.</p>
+        <p>배재대학교 전공책 중고거래 · 판매자에게 직접 이체하는 비대면 거래</p>
+        <p>플랫폼은 돈을 보관하지 않아요. 계좌와 전화번호는 구매 신청이 수락된 거래방에서만 상대에게 보여요.</p>
       </footer>
     </main>
 
@@ -322,56 +322,21 @@
           <div class="ob-book ob-b3"><div class="ob-pub">교양</div><div class="ob-ttl">대학<br>글쓰기</div></div>
         </div>
         <div class="ob-how">
-          <div><span class="ob-n">一</span><span>학교 이메일로 인증하면 같은 학교 학생끼리만 거래해요.</span></div>
+          <div><span class="ob-n">一</span><span>닉네임·학과·학년·전화번호만 적으면 바로 시작할 수 있어요. 인증번호는 없어요.</span></div>
           <div><span class="ob-n">二</span><span>구매 신청이 수락되면 거래방에서만 계좌를 안내받아 직접 이체해요.</span></div>
           <div><span class="ob-n">三</span><span>지정 장소에 책을 두고 사진으로 인증하면 끝. 만날 필요가 없어요.</span></div>
         </div>
         <div class="ob-actions">
-          <button class="primary-btn full" id="obStartBtn" type="button">학교 이메일로 시작하기</button>
+          <button class="primary-btn full" id="obStartBtn" type="button">프로필 만들고 시작하기</button>
           <button class="ob-ghost-btn" data-ob-guest type="button">둘러보기 — 가입 없이 매물만 보기</button>
         </div>
       </section>
 
-      <section class="ob-screen" data-ob-screen="email" aria-label="학교 이메일 입력">
-        <div class="ob-back-row"><button class="icon-btn" data-ob-back type="button" aria-label="뒤로가기">←</button><span class="ob-back-label">학교 인증</span></div>
-        <h1 class="ob-h1 ob-h1-mt">학교 이메일을<br>적어주세요</h1>
-        <p class="ob-lead">배재대 학생만 거래할 수 있게 <b>@pcu.ac.kr</b> 이메일로 확인해요. 인증번호를 이 메일로 보내드릴게요.</p>
-        <label class="field ob-field">학교 이메일 <em class="req">필수</em>
-          <input id="obEmailInput" type="email" inputmode="email" autocomplete="email" placeholder="예: hong@pcu.ac.kr" />
-          <small class="field-hint">학교 포털·웹메일에서 쓰는 @pcu.ac.kr 주소예요. 개인 메일(네이버·구글 등)은 쓸 수 없어요.</small>
-        </label>
-        <p class="ob-msg" id="obEmailMsg" aria-live="polite"></p>
-        <div class="ob-actions">
-          <button class="primary-btn full" id="obEmailNext" type="button" disabled>인증번호 받기</button>
-          <button class="ob-ghost-btn" data-ob-guest type="button">나중에 하기 — 먼저 둘러보기</button>
-        </div>
-      </section>
 
-      <section class="ob-screen" data-ob-screen="code" aria-label="인증번호 입력">
-        <div class="ob-back-row"><button class="icon-btn" data-ob-back type="button" aria-label="뒤로가기">←</button><span class="ob-back-label">학교 인증</span></div>
-        <h1 class="ob-h1 ob-h1-mt">인증번호 6자리를<br>입력해주세요</h1>
-        <p class="ob-lead"><b id="obCodeEmailEcho"></b> 로 보낸 번호를 적어주세요.</p>
-        <div class="notice ob-notice" id="obDemoNotice"><b>연습 모드예요.</b> 아직 실제 인증 메일은 가지 않아요. 숫자 6자리를 넣으면 흐름만 체험할 수 있고, 학교 인증 배지는 붙지 않아요.</div>
-        <div class="ob-code-row" id="obCodeRow">
-          <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="인증번호 1번째 자리" />
-          <input inputmode="numeric" maxlength="1" aria-label="인증번호 2번째 자리" />
-          <input inputmode="numeric" maxlength="1" aria-label="인증번호 3번째 자리" />
-          <input inputmode="numeric" maxlength="1" aria-label="인증번호 4번째 자리" />
-          <input inputmode="numeric" maxlength="1" aria-label="인증번호 5번째 자리" />
-          <input inputmode="numeric" maxlength="1" aria-label="인증번호 6번째 자리" />
-        </div>
-        <p class="ob-msg" id="obCodeMsg" aria-live="polite"></p>
-        <p class="ob-resend">번호가 안 왔나요? <button id="obResendBtn" type="button" disabled>다시 보내기</button> <span id="obResendTimer"></span></p>
-        <div class="ob-actions">
-          <button class="primary-btn full" id="obCodeNext" type="button" disabled>인증하고 계속하기</button>
-          <button class="ob-ghost-btn" data-ob-guest type="button">나중에 하기 — 먼저 둘러보기</button>
-        </div>
-      </section>
 
       <section class="ob-screen" data-ob-screen="profile" aria-label="프로필 만들기">
-        <div class="ob-back-row"><button class="icon-btn" data-ob-back type="button" aria-label="뒤로가기">←</button><span class="ob-back-label">프로필</span></div>
-        <h1 class="ob-h1 ob-h1-mt">거래할 때 보일<br>이름을 정해주세요</h1>
-        <p class="ob-lead">실명은 안 보여요. 닉네임과 학과·학년만 거래 상대에게 보여서, 같은 학교 선후배라는 걸 확인할 수 있어요.</p>
+        <h1 class="ob-h1 ob-h1-mt">닉네임과 전화번호를<br>적어주세요</h1>
+        <p class="ob-lead">실명은 안 보여요. 닉네임과 학과·학년만 거래 상대에게 보이고, 전화번호는 거래방에서만 상대에게 보여요.</p>
         <label class="field ob-field"><span>닉네임 <em class="req">필수</em><span class="ob-count" id="obNickCount">0/10</span></span>
           <input id="obNickInput" type="text" maxlength="12" autocomplete="off" placeholder="예: 책장지기" />
           <small class="field-hint">2~10자로 적어주세요. 나중에 바꿀 수 있어요.</small>
@@ -391,6 +356,10 @@
             <button class="choice" data-ob-grade="대학원" type="button" role="radio" aria-checked="false">대학원</button>
           </div>
         </div>
+        <label class="field ob-field">전화번호 <em class="req">필수</em>
+          <input id="obPhoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-1234-5678" />
+          <small class="field-hint">매물 화면에는 공개되지 않아요. 책을 못 찾거나 문제가 생겼을 때 거래 상대만 볼 수 있어요.</small>
+        </label>
         <p class="ob-msg" id="obProfileMsg" aria-live="polite"></p>
         <div class="ob-trust" aria-label="거래 화면에 보이는 모습 미리보기">
           <div class="ob-t-k">거래할 때 이렇게 보여요</div>
@@ -398,10 +367,10 @@
             <div class="avatar" id="obTrustAvatar">?</div>
             <div>
               <div class="ob-seller-name" id="obTrustName">닉네임</div>
-              <div class="seller-line"><span id="obTrustMeta">학과 · 학년</span><span>·</span><span class="verified">✓ 학교 인증</span></div>
+              <div class="seller-line"><span id="obTrustMeta">학과 · 학년</span></div>
             </div>
           </div>
-          <p>예: “식품영양학과 3학년 · 학교 인증”처럼 보여요. 이메일 주소와 실명은 상대에게 공개되지 않아요.</p>
+          <p>예: “식품영양학과 3학년”처럼 보여요. 전화번호는 거래방에서만 상대에게 보여요.</p>
         </div>
         <div class="notice safe ob-notice"><b>계좌번호는 가입할 때 받지 않아요.</b> 책을 팔 때, 구매 신청이 수락된 거래방 안에서만 그 거래 상대에게 안내해요.</div>
         <div class="ob-actions">
@@ -432,11 +401,11 @@
         <div class="ob-profile-card">
           <div class="ob-p-k">MY PROFILE · 내 프로필</div>
           <div class="ob-p-name" id="obCardName">닉네임</div>
-          <div class="ob-p-line"><span id="obCardMeta">학과 · 학년</span><span class="ob-p-badge">✓ 학교 인증</span></div>
+          <div class="ob-p-line"><span id="obCardMeta">학과 · 학년</span></div>
           <div class="ob-p-interests" id="obCardInterests"></div>
-          <div class="ob-p-email" id="obCardEmail"></div>
+          <div class="ob-p-email" id="obCardPhone"></div>
         </div>
-        <div class="notice safe ob-notice"><b>계좌번호는 아직 받지 않았어요.</b> 책을 팔게 되면 그때 거래방에서만 안내하면 돼요. 전화번호·인스타도 공개되지 않아요.</div>
+        <div class="notice safe ob-notice"><b>계좌번호는 아직 받지 않았어요.</b> 책을 팔게 되면 그때 거래방에서만 안내하면 돼요. 전화번호도 거래방에서만 상대에게 보여요.</div>
         <div class="ob-actions">
           <button class="primary-btn full" id="obHomeBtn" type="button">홈으로 가기</button>
         </div>

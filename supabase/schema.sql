@@ -3,10 +3,9 @@
 -- 사용법: Supabase 대시보드 → SQL Editor → 이 파일 전체 붙여넣기 → Run
 -- 이미 예전 스키마를 실행했어도 안전합니다 (없는 테이블/컬럼만 추가).
 --
--- 인증: Authentication → Providers → Email 을 켜고,
---       "Confirm email" 대신 이메일 OTP(6자리 코드)를 쓰려면
---       Email Templates의 Magic Link 템플릿에 {{ .Token }} 을 넣으세요.
---       자세한 순서는 README.md 참고.
+-- 가입: 이메일은 받지 않습니다. 온보딩에서 닉네임·학과·학년·전화번호를
+--       적어 profiles에 저장합니다 (인증번호 없음).
+--       전화번호는 거래방에서만 상대에게 보여주는 용도입니다.
 --
 -- 주의: 아래 RLS 정책은 친구들끼리 테스트하는 프로토타입용으로
 --       anon 키 읽기/쓰기를 허용합니다. 공개 서비스로 키울 때는
@@ -15,15 +14,16 @@
 
 create extension if not exists pgcrypto;
 
--- 프로필 (학교 이메일 인증 후 온보딩에서 입력)
+-- 프로필 (온보딩에서 입력: 닉네임·학과·학년·전화번호. email은 예전 데이터 호환용)
 create table if not exists public.profiles (
-  id text primary key,              -- Supabase Auth user id
+  id text primary key,              -- 브라우저에서 만든 사용자 id
   email text,
+  phone text default '',            -- 거래방에서만 상대에게 표시
   nickname text not null,
   dept text default '',
   grade_year text default '',
   interests text[] not null default '{}',
-  verified boolean not null default false,
+  verified boolean not null default false,  -- (레거시, 더 이상 사용하지 않음)
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -40,7 +40,7 @@ create table if not exists public.listings (
   description text default '',
   price integer not null check (price >= 0),
   list_price integer check (list_price is null or list_price >= 0),
-  place text default '학생회관 1층 로비',
+  place text default '백산관 1층 로비',
   photo_url text,                   -- 실물 사진 (압축된 data URL 또는 Storage URL)
   cover_url text,                   -- 출판사 표지 이미지 URL (선택)
   is_example boolean not null default false,
@@ -48,7 +48,7 @@ create table if not exists public.listings (
   seller_nickname text not null,
   seller_dept text default '',
   seller_grade text default '',
-  seller_verified boolean not null default false,
+  seller_verified boolean not null default false,  -- (레거시, 더 이상 사용하지 않음)
   seller_rating numeric(2,1),
   seller_trade_count integer not null default 0,
   status text not null default 'available' check (status in ('available','reserved','sold')),
@@ -84,7 +84,7 @@ create table if not exists public.requests (
   offer_price integer not null check (offer_price >= 0),
   status text not null default 'requested'
     check (status in ('requested','accepted','paid','dropped','completed','disputed','cancelled','refunded')),
-  place text default '학생회관 1층 로비',
+  place text default '백산관 1층 로비',
   drop_time text,
   drop_note text,
   drop_photo text,                  -- 놔두기 사진 인증 (필수, 압축 data URL)
@@ -142,7 +142,7 @@ create table if not exists public.reports (
   created_at timestamptz not null default now()
 );
 
--- 알림 기록 (이메일 발송 큐 겸용: Edge Function이 읽어 발송 후 sent_at 기록)
+-- 사이트 내 알림 기록 (email/sent_at은 예전 데이터 호환용)
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
   user_id text not null,
@@ -155,6 +155,10 @@ create table if not exists public.notifications (
 );
 
 -- 예전 스키마에서 업그레이드하는 경우를 위한 컬럼 추가
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists phone text default '';
+alter table public.listings add column if not exists edition text;
+alter table public.listings alter column edition drop not null;  -- 판수는 선택 입력
 alter table public.listings add column if not exists photo_url text;
 alter table public.listings add column if not exists cover_url text;
 alter table public.listings add column if not exists is_example boolean not null default false;

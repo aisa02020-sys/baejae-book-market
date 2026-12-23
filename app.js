@@ -4,7 +4,7 @@
    기획: docs/PLAN.md / 디자인: docs/DESIGN.md */
 
 const CONDITIONS = ["깨끗함", "필기 있음", "한두 페이지 필기", "밑줄 있음", "형광펜 있음", "페이지 찍힘", "물자국/자국 있음", "표지 사용감", "부록 있음", "부록 없음"];
-const PLACES = ["학생회관 1층 로비", "도서관 입구", "정문 경비실 앞", "기숙사 로비", "협의"];
+const PLACES = ["백산관 1층 로비", "21세기관 1층 로비", "정문 안내소 옆", "생활관(파이텔) 로비"];
 /* 거래 상태 키는 supabase/schema.sql 과 호환을 위해 그대로 두고, 표시 문구만 직접 이체 기준으로 쓴다.
    paid = 구매자가 이체를 마치고 판매자 확인을 기다리는 단계 (플랫폼이 돈을 보관하지 않음) */
 const STATUS_LABEL = {
@@ -54,7 +54,7 @@ function deadlineLabel(r) {
   const h = Math.floor(left / 3600e3), m = Math.floor((left % 3600e3) / 60e3);
   return `${what} ${when}까지 · ${h ? h + "시간 " : ""}${m}분 남음`;
 }
-/* 사이트 내 알림 (연습 모드) / 연결 모드에서는 이메일 알림과 함께 표시 */
+/* 사이트 내 알림 */
 let notifications = [];
 try { notifications = JSON.parse(localStorage.getItem("bbm_notifications") || "[]"); } catch (_) {}
 function saveNotifications() { localStorage.setItem("bbm_notifications", JSON.stringify(notifications.slice(0, 50))); }
@@ -62,13 +62,12 @@ function notify(title, body, requestId) {
   notifications.unshift({ id: uid(), title, body, request_id: requestId || null, read: false, created_at: nowIso() });
   saveNotifications(); renderNotifyBadge();
 }
-/* 연결 모드: 상대 프로필의 이메일로 알림 큐에 넣기 (Edge Function이 발송) */
-async function queueEmailNotification(userId, title, body, requestId) {
+/* 연결 모드: 상대의 사이트 내 알림 목록에 넣기 */
+async function queueNotification(userId, title, body, requestId) {
   if (!useSupabase || !userId || userId === actor.id) return;
   try {
-    const { data } = await sb.from("profiles").select("email").eq("id", userId).single();
     await sb.from("notifications").insert({
-      user_id: userId, email: data?.email || null, title, body, request_id: requestId || null,
+      user_id: userId, title, body, request_id: requestId || null,
     });
   } catch (e) { console.error(e); }
 }
@@ -95,9 +94,6 @@ async function compressPhoto(file) {
     return canvas.toDataURL("image/jpeg", 0.78);
   } catch (_) { return dataUrl; }
 }
-function verifiedBadge(verified) {
-  return verified ? '<span class="verified">✓ 학교 인증</span>' : "";
-}
 
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -109,17 +105,18 @@ const nowIso = () => new Date().toISOString();
 const fieldOf = (form, name) => form.elements.namedItem(name);
 
 /* ---------- 사용자 프로필 (온보딩에서 입력, localStorage 저장) ----------
-   Supabase 연결 시에는 온보딩의 이메일 인증 단계만 실제 인증(Supabase Auth)으로
-   교체하면 되고, 프로필 필드(nickname/dept/gradeYear/interests)는 그대로 쓴다. */
+   이메일은 받지 않는다. 닉네임·학과·학년·전화번호만 적고,
+   전화번호는 거래방에서만 상대에게 보여준다 (매물 카드/상세 비공개).
+   email은 예전 저장값 호환용으로만 남겨 둔다. */
 const ACTOR_DEFAULTS = {
-  nickname: "", verified: false, email: "",
+  nickname: "", email: "", phone: "",
   dept: "", gradeYear: "", interests: [],
   onboarded: false, guest: false,
 };
 function loadActor() {
   try {
     const saved = JSON.parse(localStorage.getItem("bbm_actor") || "null");
-    if (saved && saved.id) return { ...ACTOR_DEFAULTS, ...saved, interests: Array.isArray(saved.interests) ? saved.interests : [] };
+    if (saved && saved.id) { const { verified, ...rest } = saved; return { ...ACTOR_DEFAULTS, ...rest, interests: Array.isArray(saved.interests) ? saved.interests : [] }; }
   } catch (_) {}
   const actor = { id: uid(), ...ACTOR_DEFAULTS, nickname: "배재학생" + Math.floor(100 + Math.random() * 900) };
   localStorage.setItem("bbm_actor", JSON.stringify(actor));
@@ -127,9 +124,18 @@ function loadActor() {
 }
 let actor = loadActor();
 function saveActor() { localStorage.setItem("bbm_actor", JSON.stringify(actor)); }
-/* 거래 상대에게 보이는 한 줄: "식품영양학과 3학년" (이메일·실명은 안 보임) */
+/* 거래 상대에게 보이는 한 줄: "식품영양학과 3학년" (실명은 안 보임) */
 function profileMeta(a = actor) {
   return [a.dept, a.gradeYear].filter(Boolean).join(" ");
+}
+/* 가벼운 형식 검증: 전화번호는 숫자 10~11자리 */
+const phoneDigits = (v) => String(v || "").replace(/\D/g, "");
+const validPhone = (v) => /^\d{10,11}$/.test(phoneDigits(v));
+function formatPhone(v) {
+  const d = phoneDigits(v).slice(0, 11);
+  if (d.length < 4) return d;
+  if (d.length < 8) return d.slice(0, 3) + "-" + d.slice(3);
+  return d.slice(0, 3) + "-" + d.slice(3, d.length - 4) + "-" + d.slice(d.length - 4);
 }
 function sellerMetaOf(l) {
   if (l.seller_id === actor.id) return profileMeta();
@@ -152,7 +158,7 @@ function seedDemo() {
   const mk = (course, title, edition, grade, cond, price, listPrice, cat, seller, rating, h, dept, gradeYear) => ({
     id: uid(), category: cat, course, title, edition, grade, conditions: cond,
     description: "", price, list_price: listPrice, place: PLACES[0],
-    seller_id: "demo-" + seller, seller_nickname: seller, seller_verified: true, seller_rating: rating,
+    seller_id: "demo-" + seller, seller_nickname: seller, seller_rating: rating,
     seller_dept: dept || "", seller_grade: gradeYear || "", is_example: true, seller_trade_count: 3 + Math.floor(rating),
     status: "available", created_at: hoursAgo(h),
   });
@@ -281,13 +287,16 @@ function coverHTML(l, sheet) {
       ${img ? `<img class="cover-img" src="${esc(img)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}
       <span class="cover-pub">${esc(l.course || "")}</span>
       <span class="cover-title">${esc(l.title || "")}</span>
-      ${sheet ? "" : `<span class="cover-sub">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</span>`}
+      ${sheet ? "" : `<span class="cover-sub">${l.edition ? esc(l.edition) + " · " : ""}상태 ${esc(l.grade || "-")}</span>`}
       <span class="cover-foot"><span>배재북장</span><span class="cover-seal">중고</span></span>
     </div>`;
 }
 function gradeBadge(l) {
   const cls = l.grade === "최상" || l.grade === "상" ? "g-a" : l.grade === "하" ? "g-c" : "";
   return `<span class="grade-badge ${cls}">${esc(l.grade || "-")} 등급</span>`;
+}
+function editionLabel(l) {
+  return (l.edition || "").trim() || "판수 미표기";
 }
 function discountPct(l) {
   if (!l.list_price || l.list_price <= l.price) return 0;
@@ -326,14 +335,14 @@ function listingCard(l) {
     <div class="listing-info">
       <div class="course-label">${esc(l.course)} · ${esc(l.category)}</div>
       <div class="listing-title">${esc(l.title)}</div>
-      <div class="meta-line">${esc(l.edition || "")} · ${timeLabel(l.created_at)} 등록</div>
+      <div class="meta-line">${esc(editionLabel(l))} · ${timeLabel(l.created_at)} 등록</div>
       <div class="price-row">
         <span class="price">${won(l.price)}</span>
         ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
         ${pct ? `<span class="discount">${pct}%</span>` : ""}
       </div>
       <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
-      <div class="seller-line">${verifiedBadge(l.seller_verified)}<span>${esc(l.seller_nickname || "")}${sellerMetaOf(l) ? " · " + esc(sellerMetaOf(l)) : ""}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}${sellerTradeCount(l) ? " · 거래 " + sellerTradeCount(l) + "건" : ""}</span></div>
+      <div class="seller-line"><span>${esc(l.seller_nickname || "")}${sellerMetaOf(l) ? " · " + esc(sellerMetaOf(l)) : ""}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}${sellerTradeCount(l) ? " · 거래 " + sellerTradeCount(l) + "건" : ""}</span></div>
     </div>
   </article>`;
 }
@@ -443,14 +452,12 @@ function renderFavorites() {
   $("#emptyFavorites").classList.toggle("hidden", arr.length > 0);
 }
 function renderProfileBtn() {
-  $("#profileBtn").textContent = actor.onboarded
-    ? actor.nickname + (actor.verified ? " ✓" : "")
-    : "게스트 · 시작하기";
+  $("#profileBtn").textContent = actor.onboarded ? actor.nickname : "게스트 · 시작하기";
   const sellLine = $("#sellSellerLine");
   if (sellLine) {
     sellLine.innerHTML = actor.onboarded
-      ? `<span>판매자로 표시돼요:</span><strong>${esc(actor.nickname)}</strong>${profileMeta() ? `<span>· ${esc(profileMeta())}</span>` : ""}${actor.verified ? '<span class="verified">✓ 학교 인증</span>' : ""}`
-      : `<span>게스트로 둘러보는 중이에요. 매물을 올리려면 학교 인증부터 해주세요.</span>`;
+      ? `<span>판매자로 표시돼요:</span><strong>${esc(actor.nickname)}</strong>${profileMeta() ? `<span>· ${esc(profileMeta())}</span>` : ""}`
+      : `<span>게스트로 둘러보는 중이에요. 매물을 올리려면 프로필부터 만들어주세요.</span>`;
   }
   const mode = $("#modeLabel");
   mode.textContent = useSupabase
@@ -512,9 +519,9 @@ function openHow() {
     <div class="notice safe"><strong>핵심은 안 만나는 거예요.</strong> 시간·장소 조율 채팅 없이, 버튼만으로 거래가 진행돼요. 돈은 구매자가 판매자에게 직접 이체하고, 플랫폼은 돈을 보관하지 않아요.</div>
     <div class="info-card"><h3>구매자</h3>
       <div class="steps">
-        <div class="step done"><div class="step-dot">1</div><div class="step-body"><strong>강의명으로 검색</strong><p>판수와 상태 체크를 확인하세요. 구판 경고가 뜨면 수업 판수와 비교하세요.</p></div></div>
+        <div class="step done"><div class="step-dot">1</div><div class="step-body"><strong>강의명으로 검색</strong><p>상태 체크를 확인하세요. 판수가 적혀 있으면 수업 판수와 같은지도 봐주세요.</p></div></div>
         <div class="step done"><div class="step-dot">2</div><div class="step-body"><strong>구매 신청 · 가격 제안</strong><p>판매자가 수락하면 거래방이 열려요.</p></div></div>
-        <div class="step done"><div class="step-dot">3</div><div class="step-body"><strong>거래방에서 계좌 확인 · 직접 이체</strong><p>계좌는 수락된 거래방에서만 안내돼요. 학교 인증 판매자인지, 후기는 어떤지 확인하고 이체하세요.</p></div></div>
+        <div class="step done"><div class="step-dot">3</div><div class="step-body"><strong>거래방에서 계좌 확인 · 직접 이체</strong><p>계좌는 수락된 거래방에서만 안내돼요. 판매자 학과·학년과 후기를 확인하고 이체하세요.</p></div></div>
         <div class="step done"><div class="step-dot">4</div><div class="step-body"><strong>지정 장소에서 가져가기</strong><p>판매자가 이체를 확인하고 책을 놔두면 사진과 위치를 보고 찾아가세요.</p></div></div>
         <div class="step done"><div class="step-dot">5</div><div class="step-body"><strong>수령 확인 · 후기</strong><p>책이 없거나 상태가 다르면 문제 알리기로 거래를 중단하고 채팅으로 협의하세요.</p></div></div>
       </div>
@@ -522,7 +529,7 @@ function openHow() {
     <div class="info-card"><h3>판매자</h3>
       <p class="small-text" style="font-size:14.5px">매물을 올리고 신청을 수락한 뒤, 거래방에서만 계좌를 안내하세요. 이체가 확인되면 지정 장소에 책을 놔두고 사진을 찍어 올리면 끝이에요. 구매자가 수령을 확인하면 후기가 남아요.</p>
     </div>
-    <div class="notice warn"><strong>안전 수칙:</strong> 계좌는 거래방 밖(매물 설명·외부 메신저)에 공개하지 마세요. 사람이 다니고 CCTV가 있는 장소를 고르고, 책에 상대 닉네임 메모를 붙이면 찾기 쉬워요. 놔둔 사진은 분쟁 시 증거가 돼요. 전화번호·인스타는 주고받지 않아도 거래방 채팅으로 연락할 수 있어요.</div>
+    <div class="notice warn"><strong>안전 수칙:</strong> 계좌는 거래방 밖(매물 설명·외부 메신저)에 공개하지 마세요. 사람이 다니고 CCTV가 있는 장소를 고르고, 책에 상대 닉네임 메모를 붙이면 찾기 쉬워요. 놔둔 사진은 분쟁 시 증거가 돼요. 전화번호는 거래방에서만 상대에게 보이니, 매물 설명에 적지 마세요.</div>
   `);
 }
 
@@ -544,7 +551,7 @@ function openListing(id) {
       <div class="detail-head">
         <div class="course-label">${esc(l.course)} · ${esc(l.category)}</div>
         <h2>${esc(l.title)}</h2>
-        <p class="meta-line">${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</p>
+        <p class="meta-line">${esc(editionLabel(l))} · 상태 ${esc(l.grade || "-")}</p>
         <p class="meta-line">${timeLabel(l.created_at)} 등록 · 희망 장소 ${esc(l.place || "협의")}</p>
         <div class="detail-price"><span class="price">${won(l.price)}</span>
           ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
@@ -554,17 +561,16 @@ function openListing(id) {
     <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
     ${l.description ? `<div class="info-card"><h3>판매자 설명</h3><p class="small-text" style="font-size:14.5px;color:var(--text)">“${esc(l.description)}”</p></div>` : ""}
     <div class="info-card"><h3>책 정보</h3>
-      <div class="info-row"><span>판수</span><strong>${esc(l.edition || "-")}</strong></div>
+      <div class="info-row"><span>판수</span><strong>${esc(editionLabel(l))}</strong></div>
       <div class="info-row"><span>상태 등급</span><strong>${esc(l.grade || "-")}</strong></div>
       <div class="info-row"><span>정가</span><strong>${l.list_price ? won(l.list_price) : "-"}</strong></div>
       ${avg ? `<div class="info-row"><span>같은 강의 평균가</span><strong>${won(avg)} (${sameCourse.length}권)</strong></div>` : ""}
     </div>
-    <div class="notice warn"><strong>판수 확인:</strong> 수업에서 쓰는 판수와 같은지 꼭 확인하세요. 구판이면 과제·페이지가 다를 수 있어요.</div>
+    <div class="notice"><strong>판수 참고:</strong> ${l.edition ? "수업에서 쓰는 판수와 같은지 한 번 확인해보세요. 판이 다르면 과제·페이지가 다를 수 있어요." : "판매자가 판수를 적지 않았어요. 궁금하면 거래방 채팅으로 물어보세요."}</div>
     <div class="info-card"><div class="seller-row">
       <div class="avatar">${esc((l.seller_nickname || "?").slice(0, 1))}</div>
       <div>
         <strong>${esc(l.seller_nickname || "")}</strong>
-        ${l.seller_verified ? '<span class="verified">학교 이메일 인증</span>' : ""}
         <div class="meta-line">${sellerMetaOf(l) ? esc(sellerMetaOf(l)) + " · " : ""}${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}${sellerTradeCount(l) ? " · 완료 거래 " + sellerTradeCount(l) + "건" : ""}</div>
       </div>
     </div></div>
@@ -575,7 +581,7 @@ function openListing(id) {
         <button class="danger-btn" data-delete-listing="${l.id}" type="button">삭제</button>
       </div></div>`
       : `<div class="card-actions"><button class="danger-btn" data-report-listing="${l.id}" type="button">이 매물 신고하기</button></div>`}
-    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청이 수락되면 거래방에서만 판매자 계좌를 안내해요. 직접 이체하고 판매자가 확인하면 지정 장소에 책을 놔두고 사진을 올려요. 플랫폼은 돈을 보관하지 않으니, 학교 인증과 후기를 확인하고 이체하세요.</div>
+    <div class="notice safe"><strong>안 만나고 거래:</strong> 구매 신청이 수락되면 거래방에서만 판매자 계좌를 안내해요. 직접 이체하고 판매자가 확인하면 지정 장소에 책을 놔두고 사진을 올려요. 플랫폼은 돈을 보관하지 않으니, 판매자 학과·학년과 후기를 확인하고 이체하세요.</div>
   </div>`, `
     <button class="secondary-btn" data-fav="${l.id}" type="button" aria-label="찜">${favorites.has(l.id) ? "♥ 찜" : "♡ 찜"}</button>
     <div class="footer-price"><strong>${won(l.price)}</strong><span>${pct ? pct + "% 할인" : ""}</span></div>
@@ -594,7 +600,7 @@ function openBuyForm(id) {
   const offers = [l.price, Math.round(l.price * 0.9 / 500) * 500, Math.round(l.price * 0.8 / 500) * 500]
     .filter((v, i, a) => v > 0 && a.indexOf(v) === i);
   openSheet("구매 신청", `<form id="buyForm" class="form-card">
-    <p class="small-text" style="font-size:15px;color:var(--text)"><strong>${esc(l.title)}</strong> · ${esc(l.course)} · ${esc(l.edition || "")} · 상태 ${esc(l.grade || "-")}</p>
+    <p class="small-text" style="font-size:15px;color:var(--text)"><strong>${esc(l.title)}</strong> · ${esc(l.course)} · ${esc(editionLabel(l))} · 상태 ${esc(l.grade || "-")}</p>
     <div class="field">
       <span class="field-label">제안 가격</span>
       <div class="choice-row" id="offerChoices">
@@ -635,7 +641,7 @@ function openBuyForm(id) {
       const msg = String(fd.get("message") || "").trim();
       if (msg) await addMessage(req.id, msg, false);
       notify("구매 신청을 보냈어요", `${l.title} · 판매자 수락 기한 24시간`, req.id);
-      queueEmailNotification(l.seller_id, "구매 신청이 도착했어요", `${l.title} · 제안가 ${won(req.offer_price)} · 수락 기한 24시간`, req.id);
+      queueNotification(l.seller_id, "구매 신청이 도착했어요", `${l.title} · 제안가 ${won(req.offer_price)} · 수락 기한 24시간`, req.id);
       toast("구매 신청했어요");
       await refresh(true);
       openTrade(req.id);
@@ -664,6 +670,25 @@ function stepIndex(status) {
   if (status === "disputed") return 3;
   if (["cancelled", "refunded"].includes(status)) return -1;
   return FLOW.findIndex((f) => f[0] === status);
+}
+/* 전화번호는 거래방에서만: 상대 프로필에서 가져와 이 화면에만 표시한다 */
+async function loadCounterpartPhone(r, isBuyer) {
+  const el = document.getElementById("tradePhoneLine");
+  if (!el) return;
+  const otherId = isBuyer ? r.seller_id : r.buyer_id;
+  const otherName = isBuyer ? r.seller_nickname : r.buyer_nickname;
+  let phone = "";
+  if (otherId === actor.id) phone = actor.phone || "";
+  else if (useSupabase && otherId && !String(otherId).startsWith("demo-")) {
+    try {
+      const { data } = await sb.from("profiles").select("phone").eq("id", otherId).single();
+      phone = data?.phone || "";
+    } catch (_) {}
+  }
+  if (!document.getElementById("tradePhoneLine")) return;
+  el.innerHTML = phone
+    ? `상대 전화번호 <a href="tel:${esc(phoneDigits(phone))}">${esc(formatPhone(phone))}</a> <span class="small-text">(이 거래방에서만 보여요)</span>`
+    : `${esc(otherName || "상대")} 전화번호는 아직 등록되지 않았어요. 거래 채팅으로 연락하세요.`;
 }
 function openTrade(id) {
   const r = requests.find((x) => x.id === id);
@@ -735,7 +760,8 @@ function openTrade(id) {
       <span class="status-pill ${pillCls}">${STATUS_LABEL[r.status] || r.status}</span>
       <h2 style="margin:8px 0 4px;font-size:21px;font-weight:800">${esc(r.listing_title || "책")}</h2>
       <p class="meta-line">${isBuyer ? "구매" : "판매"} / 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)}${(isBuyer ? r.seller_meta : r.buyer_meta) ? " · " + esc(isBuyer ? r.seller_meta : r.buyer_meta) : ""}</p>
-      <p class="meta-line">내 프로필 ${esc(actor.nickname)}${profileMeta() ? " · " + esc(profileMeta()) : ""}${actor.verified ? ' · <span class="verified">✓ 학교 인증</span>' : ""}</p>
+      <p class="meta-line">내 프로필 ${esc(actor.nickname)}${profileMeta() ? " · " + esc(profileMeta()) : ""}</p>
+      <p class="meta-line" id="tradePhoneLine">상대 전화번호를 불러오는 중이에요…</p>
     <p class="meta-line">${won(r.offer_price)} / 지정 장소 ${esc(r.place || "협의")}</p>
       ${deadlineLabel(r) ? `<p class="trade-todo">⏰ ${esc(deadlineLabel(r))}</p>` : ""}
     </div>
@@ -744,7 +770,7 @@ function openTrade(id) {
       <div class="card-actions" style="flex-direction:column;align-items:stretch">${actions}</div>
     </div>
     <div class="info-card"><h3>거래 채팅</h3>
-      <p class="small-text" style="margin-top:-4px">전화번호·인스타 없이 이 거래 안에서만 연락해요. 책이 없어지거나 못 찾으면 여기서 바로 말하세요.</p>
+      <p class="small-text" style="margin-top:-4px">전화번호는 이 거래방에서만 상대에게 보여요. 책이 없어지거나 못 찾으면 여기서 바로 말하거나 전화하세요.</p>
       <div class="chat-wrap" id="chatWrap">${chat}</div>
     </div>`,
     `<form id="chatForm" class="chat-input-row">
@@ -754,6 +780,7 @@ function openTrade(id) {
 
   const wrap = $("#chatWrap");
   if (wrap) wrap.scrollTop = wrap.scrollHeight;
+  loadCounterpartPhone(r, isBuyer);
 
   $("#chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -816,7 +843,7 @@ async function setRequestStatus(r, status, systemMsg, listingStatus) {
   const updated = await dbUpdate("requests", r.id, { status, ...stamp });
   Object.assign(r, stamp);
   notify(STATUS_LABEL[status] || "거래 상태 변경", `${r.listing_title || "책"} · ${deadlineLabel({ ...r, status }) || systemMsg || ""}`, r.id);
-  queueEmailNotification(r.buyer_id === actor.id ? r.seller_id : r.buyer_id,
+  queueNotification(r.buyer_id === actor.id ? r.seller_id : r.buyer_id,
     STATUS_LABEL[status] || "거래 상태 변경", systemMsg || `${r.listing_title || "책"} 거래 상태가 바뀌었어요`, r.id);
   if (useSupabase && updated) Object.assign(r, updated); else r.status = status;
   if (listingStatus && r.listing_id) {
@@ -951,24 +978,26 @@ function openProfile() {
       <div class="avatar">${esc((actor.nickname || "?").slice(0, 1))}</div>
       <div>
         <strong>${esc(actor.onboarded ? actor.nickname : "게스트")}</strong>
-        ${actor.verified ? '<span class="verified">✓ 학교 인증</span>' : ""}
         <div class="meta-line">${actor.onboarded
           ? `${profileMeta() ? esc(profileMeta()) + " · " : ""}완료한 거래 ${done}건 · 찜 ${favorites.size}권`
-          : "둘러보기 중이에요. 거래하려면 학교 인증부터 해주세요."}</div>
+          : "둘러보기 중이에요. 거래하려면 프로필부터 만들어주세요."}</div>
         ${actor.interests.length ? `<div class="meta-line">관심: ${esc(actor.interests.join(", "))}</div>` : ""}
-        ${actor.email ? `<div class="meta-line">${esc(actor.email)} (상대에게는 안 보여요)</div>` : ""}
       </div>
     </div>
-    ${actor.onboarded ? "" : `<button class="primary-btn full" id="startOnboardingBtn" type="button">학교 이메일로 시작하기</button>`}
+    ${actor.onboarded ? "" : `<button class="primary-btn full" id="startOnboardingBtn" type="button">프로필 만들고 시작하기</button>`}
     <label class="field">닉네임
       <input name="nickname" required maxlength="20" value="${esc(actor.nickname)}" /></label>
+    <div class="form-grid">
+      <label class="field">전화번호
+        <input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-1234-5678" value="${esc(actor.phone ? formatPhone(actor.phone) : "")}" /></label>
+    </div>
     <div class="form-grid">
       <label class="field">학과
         <select name="dept">${deptOptions}</select></label>
       <label class="field">학년
         <select name="gradeYear">${gradeOptions}</select></label>
     </div>
-    <p class="form-note">닉네임과 학과·학년만 거래 상대에게 보여요. 이메일과 실명은 공개되지 않아요. 계좌번호는 프로필에 저장하지 않고, 수락된 거래방에서만 안내해요.</p>
+    <p class="form-note">닉네임과 학과·학년은 거래 상대에게 보여요. 전화번호는 거래방에서만 상대에게 보여요. 계좌번호는 프로필에 저장하지 않고, 수락된 거래방에서만 안내해요.</p>
     <button class="primary-btn full" type="submit">저장</button>
     <p class="small-text">${useSupabase ? "친구들과 매물이 공유되고 있어요." : "연습 모드예요. 이 기기에서만 보이고 친구와는 아직 공유되지 않아요."}<br>돈은 거래방에서 안내받은 계좌로 직접 이체해요. 플랫폼은 돈을 보관하지 않아요.</p>
   </form>
@@ -985,7 +1014,11 @@ function openProfile() {
   $("#profileForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const phone = formatPhone(String(fd.get("phone") || ""));
+    if (phone && !validPhone(phone)) { toast("전화번호는 숫자 10~11자리로 적어주세요"); return; }
     actor.nickname = String(fd.get("nickname")).trim() || actor.nickname;
+    /* actor.email은 예전 저장값 호환용이라 건드리지 않는다 */
+    actor.phone = phone;
     actor.dept = String(fd.get("dept") || "");
     actor.gradeYear = String(fd.get("gradeYear") || "");
     saveActor(); syncProfile(); renderAll(); toast("저장했어요"); closeSheet();
@@ -997,9 +1030,9 @@ async function syncProfile() {
   if (!useSupabase || !actor.onboarded) return;
   try {
     await sb.from("profiles").upsert({
-      id: actor.id, email: actor.email, nickname: actor.nickname,
+      id: actor.id, email: actor.email || null, phone: actor.phone, nickname: actor.nickname,
       dept: actor.dept, grade_year: actor.gradeYear, interests: actor.interests,
-      verified: actor.verified, updated_at: nowIso(),
+      updated_at: nowIso(),
     });
   } catch (e) { console.error(e); }
 }
@@ -1013,26 +1046,25 @@ function openNotifications() {
   saveNotifications(); renderNotifyBadge();
 }
 /* ---------- 첫 방문 온보딩 ----------
-   학교 이메일 → 인증번호(데모) → 닉네임·학과·학년 → 관심 강의 → 완료.
+   닉네임·학과·학년·전화번호를 한 화면에서 받는다.
    완료하면 actor.onboarded=true로 저장돼 다음 방문부터 안 뜬다.
    둘러보기(게스트)로 건너뛰면 actor.guest=true로 저장돼 역시 다시 안 뜨고,
    구매 신청/책 팔기/구해요를 누를 때 온보딩이 다시 열린다.
-   Supabase 연결 시 sendCode/verifyCode만 실제 이메일 인증으로 교체하면 된다. */
-const OB_ORDER = ["email", "code", "profile"];
+   프로필은 localStorage와 (연결 모드에서) profiles 테이블에 저장된다. */
+const OB_ORDER = ["profile"];
 const OB_PROGRESS = {
-  start: ["시작하기", "", 0], email: ["학교 이메일", "1 / 3", 33],
-  code: ["인증번호", "2 / 3", 67], profile: ["프로필", "3 / 3", 100],
+  start: ["시작하기", "", 0],
+  profile: ["프로필", "1 / 1", 100],
   interests: ["관심 설정", "", 100], done: ["완료", "", 100],
 };
 const OB_INTEREST_DEPTS = ["식품영양학과", "외식조리학과", "경영학과", "간호학과", "컴퓨터공학과", "관광경영학과", "행정학과", "심리상담학과"];
 const OB_INTEREST_COURSES = ["식품유통론", "영양학개론", "조리원리", "마케팅원론", "해부생리학", "자료구조", "교양 필수", "토익·자격증"];
-let obState = { email: "", nick: "", dept: "", gradeYear: "", interests: [] };
+let obState = { phone: "", nick: "", dept: "", gradeYear: "", interests: [] };
 let obScreen = "start";
-let obResendTimer = null;
 
 function requireOnboarded(actionLabel) {
   if (actor.onboarded) return true;
-  toast(`${actionLabel} 전에 학교 인증부터 해주세요`);
+  toast(`${actionLabel} 전에 프로필부터 만들어주세요`);
   showOnboarding();
   return false;
 }
@@ -1049,15 +1081,14 @@ function obShow(name) {
 }
 function showOnboarding() {
   obState = {
-    email: actor.email || "", nick: actor.onboarded ? actor.nickname : "",
+    phone: actor.phone || "",
+    nick: actor.onboarded ? actor.nickname : "",
     dept: actor.dept || "", gradeYear: actor.gradeYear || "",
     interests: [...actor.interests],
   };
-  $("#obEmailInput").value = obState.email;
+  $("#obPhoneInput").value = obState.phone ? formatPhone(obState.phone) : "";
   $("#obNickInput").value = obState.nick;
   $("#obDeptSelect").innerHTML = deptOptionsHTML(obState.dept);
-  const demoNotice = document.getElementById("obDemoNotice");
-  if (demoNotice) demoNotice.classList.toggle("hidden", useSupabase);
   $$("#obGradeRow .choice").forEach((b) => {
     const on = b.dataset.obGrade === obState.gradeYear;
     b.classList.toggle("active", on);
@@ -1068,81 +1099,19 @@ function showOnboarding() {
     c.classList.toggle("active", on);
     c.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  obCheckEmail(false); obClearCode(); obCheckProfile(); obRenderInterests();
+  obCheckProfile(); obRenderInterests();
   $("#onboarding").classList.remove("hidden");
   document.body.classList.add("ob-open");
-  obShow("email");
+  obShow("profile");
 }
 function hideOnboarding() {
   $("#onboarding").classList.add("hidden");
   document.body.classList.remove("ob-open");
-  if (obResendTimer) { clearInterval(obResendTimer); obResendTimer = null; }
 }
 function obGuest() {
   actor.guest = true;
   saveActor(); hideOnboarding(); renderAll(); switchTab("market");
-  toast("둘러보기 모드예요. 거래할 때 학교 인증하면 돼요");
-}
-/* 이메일 인증: 연결 모드에서는 실제 인증 메일(OTP), 연습 모드에서는 흐름만 체험 */
-async function obSendCode(email) {
-  if (!useSupabase) return;
-  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-  if (error) throw error;
-}
-async function obVerifyCode(email, code) {
-  if (!/^\d{6}$/.test(code)) return false;
-  if (!useSupabase) return true;
-  const { data, error } = await sb.auth.verifyOtp({ email, token: code, type: "email" });
-  if (error || !data.user) return false;
-  actor.id = data.user.id;
-  return true;
-}
-function obCheckEmail(showMsg) {
-  const input = $("#obEmailInput"), msg = $("#obEmailMsg");
-  const v = input.value.trim().toLowerCase();
-  const ok = /^[^\s@]+@pcu\.ac\.kr$/.test(v);
-  input.classList.toggle("invalid", Boolean(v) && !ok);
-  input.classList.toggle("valid", ok);
-  $("#obEmailNext").disabled = !ok;
-  if (ok) { msg.textContent = "✓ 배재대 이메일이 맞아요."; msg.className = "ob-msg ok"; }
-  else if (!v) { msg.textContent = showMsg ? "학교 이메일을 적어주세요." : ""; msg.className = "ob-msg err"; }
-  else if (v.includes("@") && !/@pcu\.ac\.kr$/.test(v)) {
-    msg.textContent = "@pcu.ac.kr 이메일만 쓸 수 있어요. 학교 웹메일 주소를 확인해주세요.";
-    msg.className = "ob-msg err";
-  } else {
-    msg.textContent = "이메일 형식이 맞는지 확인해주세요. 예: hong@pcu.ac.kr";
-    msg.className = "ob-msg err";
-  }
-  return ok;
-}
-function obCodeInputs() { return $$("#obCodeRow input"); }
-function obCheckCode() {
-  const v = obCodeInputs().map((i) => i.value).join("");
-  const ok = /^\d{6}$/.test(v);
-  $("#obCodeNext").disabled = !ok;
-  const msg = $("#obCodeMsg");
-  msg.textContent = ok ? (useSupabase ? "✓ 여섯 자리 다 적었어요." : "✓ 여섯 자리 다 적었어요. (연습 모드라 아무 번호나 통과해요)")
-    : v.length ? `${v.length} / 6자리 입력했어요.` : "";
-  msg.className = "ob-msg" + (ok ? " ok" : "");
-  return ok;
-}
-function obClearCode() {
-  obCodeInputs().forEach((i) => { i.value = ""; i.classList.remove("invalid"); });
-  obCheckCode();
-}
-function obStartResendTimer() {
-  let left = 30;
-  const btn = $("#obResendBtn"), timer = $("#obResendTimer");
-  btn.disabled = true;
-  timer.textContent = `(${left}초 뒤 가능)`;
-  if (obResendTimer) clearInterval(obResendTimer);
-  obResendTimer = setInterval(() => {
-    left -= 1;
-    if (left <= 0) {
-      clearInterval(obResendTimer); obResendTimer = null;
-      btn.disabled = false; timer.textContent = "";
-    } else timer.textContent = `(${left}초 뒤 가능)`;
-  }, 1000);
+  toast("둘러보기 모드예요. 거래할 때 프로필을 만들면 돼요");
 }
 function obDeptValue() {
   const sel = $("#obDeptSelect").value;
@@ -1161,20 +1130,24 @@ function obCheckProfile() {
   else if (nick.length < 2) { nickMsg.textContent = "닉네임은 2자 이상으로 적어주세요."; nickMsg.className = "ob-msg err"; }
   else if (nick.length > 10) { nickMsg.textContent = `닉네임은 10자까지 쓸 수 있어요. ${nick.length - 10}자 줄여주세요.`; nickMsg.className = "ob-msg err"; }
   else { nickMsg.textContent = "✓ 쓸 수 있는 닉네임이에요."; nickMsg.className = "ob-msg ok"; }
-  const ok = nickOk && Boolean(dept) && Boolean(obState.gradeYear);
+  const phone = $("#obPhoneInput").value.trim();
+  const phoneOk = validPhone(phone);
+  $("#obPhoneInput").classList.toggle("invalid", Boolean(phone) && !phoneOk);
+  $("#obPhoneInput").classList.toggle("valid", phoneOk);
+  const ok = nickOk && Boolean(dept) && Boolean(obState.gradeYear) && phoneOk;
   $("#obProfileNext").disabled = !ok;
   const msg = $("#obProfileMsg");
   if (ok || !nickOk) msg.textContent = "";
   else {
     msg.textContent = !dept && !obState.gradeYear ? "학과와 학년을 골라주세요."
-      : !dept ? "학과를 골라주세요." : "학년을 골라주세요.";
+      : !dept ? "학과를 골라주세요."
+      : !obState.gradeYear ? "학년을 골라주세요."
+      : "전화번호는 숫자 10~11자리로 적어주세요. 예: 010-1234-5678";
     msg.className = "ob-msg err";
   }
   $("#obTrustName").textContent = nick || "닉네임";
   $("#obTrustAvatar").textContent = nick ? nick.charAt(0) : "?";
   $("#obTrustMeta").textContent = `${dept || "학과"} ${obState.gradeYear || "학년"}`;
-  const trustBadge = document.querySelector(".ob-trust .verified");
-  if (trustBadge) trustBadge.textContent = useSupabase ? "✓ 학교 인증" : "연습 모드 (인증 배지 없음)";
   return ok;
 }
 function obRenderInterests() {
@@ -1185,20 +1158,20 @@ function obRenderInterests() {
 function obFinish() {
   actor = {
     ...actor,
-    nickname: obState.nick, email: obState.email,
+    nickname: obState.nick, phone: obState.phone,
     dept: obState.dept, gradeYear: obState.gradeYear,
     interests: [...actor.interests],
-    verified: useSupabase, onboarded: true, guest: false,
+    onboarded: true, guest: false,
   };
   saveActor(); syncProfile(); renderAll();
   $("#obCardName").textContent = actor.nickname;
   $("#obCardMeta").textContent = profileMeta();
-  $("#obCardEmail").textContent = `인증한 이메일: ${actor.email} (상대에게는 안 보여요)`;
+  $("#obCardPhone").textContent = `${formatPhone(actor.phone)} (전화번호는 거래방에서만 상대에게 보여요)`;
   $("#obCardInterests").innerHTML = actor.interests.length
     ? actor.interests.map((label) => `<span>${esc(label)}</span>`).join("")
     : "<span>관심 설정은 나중에 해도 돼요</span>";
   hideOnboarding(); switchTab("market");
-  toast(useSupabase ? `${actor.nickname}님, 학교 인증 완료! 환영해요` : `${actor.nickname}님, 환영해요. 관심 학과·강의는 홈에서 고를 수 있어요`);
+  toast(`${actor.nickname}님, 환영해요. 관심 학과·강의는 홈에서 고를 수 있어요`);
 }
 function initOnboarding() {
   const buildChips = (elId, options) => {
@@ -1221,64 +1194,19 @@ function initOnboarding() {
   buildChips("obDeptChips", OB_INTEREST_DEPTS);
   buildChips("obCourseChips", OB_INTEREST_COURSES);
 
-  $("#obStartBtn").addEventListener("click", () => obShow("email"));
+  $("#obStartBtn").addEventListener("click", () => obShow("profile"));
   $$("[data-ob-guest]").forEach((b) => b.addEventListener("click", obGuest));
   $$("[data-ob-back]").forEach((b) => b.addEventListener("click", () => {
     const idx = OB_ORDER.indexOf(obScreen);
     if (idx > 0) obShow(OB_ORDER[idx - 1]);
   }));
 
-  const emailInput = $("#obEmailInput");
-  emailInput.addEventListener("input", () => obCheckEmail(false));
-  emailInput.addEventListener("blur", () => obCheckEmail(true));
-  emailInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("#obEmailNext").disabled) $("#obEmailNext").click(); });
-  $("#obEmailNext").addEventListener("click", async () => {
-    if (!obCheckEmail(true)) return;
-    obState.email = emailInput.value.trim().toLowerCase();
-    $("#obCodeEmailEcho").textContent = obState.email;
-    try { await obSendCode(obState.email); }
-    catch (e) { console.error(e); toast("인증 메일을 보내지 못했어요. 주소를 확인해주세요"); return; }
-    obClearCode(); obStartResendTimer();
-    obShow("code");
+  const phoneInput = $("#obPhoneInput");
+  phoneInput.addEventListener("input", () => {
+    phoneInput.value = formatPhone(phoneInput.value);
+    obCheckProfile();
   });
-
-  obCodeInputs().forEach((input, idx) => {
-    input.addEventListener("input", () => {
-      input.value = input.value.replace(/\D/g, "").slice(0, 1);
-      input.classList.remove("invalid");
-      if (input.value && idx < 5) obCodeInputs()[idx + 1].focus();
-      obCheckCode();
-    });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Backspace" && !input.value && idx > 0) obCodeInputs()[idx - 1].focus();
-      if (e.key === "Enter" && !$("#obCodeNext").disabled) $("#obCodeNext").click();
-    });
-    input.addEventListener("paste", (e) => {
-      e.preventDefault();
-      const text = ((e.clipboardData || window.clipboardData).getData("text") || "").replace(/\D/g, "").slice(0, 6);
-      text.split("").forEach((ch, i) => { if (obCodeInputs()[i]) obCodeInputs()[i].value = ch; });
-      obCodeInputs()[Math.min(text.length, 5)].focus();
-      obCheckCode();
-    });
-  });
-  $("#obResendBtn").addEventListener("click", async () => {
-    try { await obSendCode(obState.email); } catch (_) {}
-    const msg = $("#obCodeMsg");
-    msg.textContent = useSupabase ? "인증번호를 다시 보냈어요. 메일함을 확인해주세요." : "연습 모드라 실제로 다시 보내지는 않았어요. 아무 6자리나 넣어보세요.";
-    msg.className = "ob-msg ok";
-    obStartResendTimer();
-  });
-  $("#obCodeNext").addEventListener("click", async () => {
-    const code = obCodeInputs().map((i) => i.value).join("");
-    if (!obCheckCode() || !(await obVerifyCode(obState.email, code))) {
-      obCodeInputs().forEach((i) => { if (!i.value) i.classList.add("invalid"); });
-      const msg = $("#obCodeMsg");
-      msg.textContent = useSupabase ? "인증번호가 맞지 않아요. 메일로 받은 번호를 확인해주세요." : "숫자 6자리를 모두 입력해주세요.";
-      msg.className = "ob-msg err";
-      return;
-    }
-    obShow("profile");
-  });
+  phoneInput.addEventListener("blur", obCheckProfile);
 
   $("#obNickInput").addEventListener("input", obCheckProfile);
   $("#obDeptSelect").addEventListener("change", obCheckProfile);
@@ -1297,6 +1225,7 @@ function initOnboarding() {
     if (!obCheckProfile()) return;
     obState.nick = $("#obNickInput").value.trim();
     obState.dept = obDeptValue();
+    obState.phone = formatPhone($("#obPhoneInput").value);
     obFinish();
   });
 
@@ -1418,7 +1347,7 @@ function updatePriceGuide() {
 }
 function updateSellProgress() {
   const f = $("#sellForm");
-  const required = ["course", "title", "edition", "price"];
+  const required = ["course", "title", "price"];
   const filled = required.filter((n) => String(fieldOf(f, n).value).trim()).length;
   $("#sellProgress").textContent = `필수 ${filled}/${required.length} 입력`;
   const price = Number(fieldOf(f, "price").value) || 0;
@@ -1552,7 +1481,7 @@ function initEvents() {
   sellForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!requireOnboarded("책 팔기")) return;
-    const required = ["course", "title", "edition", "price"];
+    const required = ["course", "title", "price"];
     const missing = required.filter((n) => !String(fieldOf(sellForm, n).value).trim());
     required.forEach((n) => fieldOf(sellForm, n).classList.toggle("invalid", missing.includes(n)));
     if (missing.length) {
@@ -1569,12 +1498,12 @@ function initEvents() {
       const photoUrl = photoFile && photoFile.size ? await compressPhoto(photoFile) : "";
       const fields = {
         category: sellChoice.category, course: String(fd.get("course")).trim(),
-        title: String(fd.get("title")).trim(), edition: String(fd.get("edition")).trim(),
+        title: String(fd.get("title")).trim(), edition: String(fd.get("edition") || "").trim(),
         grade: sellChoice.grade, conditions: fd.getAll("conditions").map(String),
         description: String(fd.get("description") || "").trim(),
         price: Number(fd.get("price")) || 0, list_price: Number(fd.get("listPrice")) || null,
         place: sellChoice.place, seller_id: actor.id, seller_nickname: actor.nickname,
-        seller_verified: actor.verified, seller_dept: actor.dept, seller_grade: actor.gradeYear,
+        seller_dept: actor.dept, seller_grade: actor.gradeYear,
         ...(photoUrl ? { photo_url: photoUrl } : {}),
       };
       if (editingListingId) {
