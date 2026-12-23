@@ -563,6 +563,7 @@ function openListing(id) {
     <div class="info-card"><h3>책 정보</h3>
       <div class="info-row"><span>판수</span><strong>${esc(editionLabel(l))}</strong></div>
       <div class="info-row"><span>상태 등급</span><strong>${esc(l.grade || "-")}</strong></div>
+      ${l.publisher ? `<div class="info-row"><span>출판사</span><strong>${esc(l.publisher)}</strong></div>` : ""}
       <div class="info-row"><span>정가</span><strong>${l.list_price ? won(l.list_price) : "-"}</strong></div>
       ${avg ? `<div class="info-row"><span>같은 강의 평균가</span><strong>${won(avg)} (${sameCourse.length}권)</strong></div>` : ""}
     </div>
@@ -1249,6 +1250,11 @@ function startEditListing(id) {
   closeSheet(); switchTab("sell");
   const f = $("#sellForm");
   fieldOf(f, "course").value = l.course || ""; fieldOf(f, "title").value = l.title || "";
+  fieldOf(f, "publisher").value = l.publisher || "";
+  coverCandidates = [];
+  selectedCover = l.cover_url ? { url: l.cover_url, title: l.title || "", publisher: l.publisher || "", year: "", listPrice: null } : null;
+  renderCoverCandidates(); renderSelectedCover();
+  $("#coverStatus").textContent = selectedCover ? "지금 올라간 표지예요. 바꾸려면 다시 찾아서 골라주세요." : "";
   fieldOf(f, "edition").value = l.edition || ""; fieldOf(f, "price").value = l.price || "";
   fieldOf(f, "listPrice").value = l.list_price || ""; fieldOf(f, "description").value = l.description || "";
   sellChoice.category = l.category || "전공"; sellChoice.grade = l.grade || "상"; sellChoice.place = l.place || PLACES[0];
@@ -1313,6 +1319,165 @@ function openReportForm(id) {
     closeSheet();
   });
 }
+/* ---------- 표지 자동 찾기 (카카오 책 검색 우선, Google Books 폴백) ---------- */
+let coverCandidates = [];
+let selectedCover = null; // { url, title, publisher, listPrice }
+function coverThumbUrl(raw) {
+  if (!raw) return "";
+  let u = String(raw).replace(/^http:\/\//, "https://");
+  // 카카오 썸네일(search1.kakaocdn.net/thumb/R120x174.../?fname=원본)은 원본 이미지로 교체
+  const fname = u.match(/[?&]fname=([^&]+)/);
+  if (/kakaocdn\.net\/thumb\//.test(u) && fname) {
+    try { u = decodeURIComponent(fname[1]).replace(/^http:\/\//, "https://"); } catch (_) {}
+  }
+  u = u.replace(/([?&])edge=curl&?/, "$1").replace(/[?&]$/, "");
+  if (/books\.google/.test(u)) u = u.replace(/([?&]zoom=)\d+/, "$11");
+  return u;
+}
+async function searchKakaoBooks(q) {
+  const key = (window.APP_CONFIG || {}).kakaoRestApiKey;
+  if (!key) throw new Error("kakao key missing");
+  const res = await fetch(`https://dapi.kakao.com/v3/search/book?query=${encodeURIComponent(q)}&size=10`, {
+    headers: { Authorization: `KakaoAK ${key}` },
+  });
+  if (res.status === 429) { const e = new Error("quota"); e.quota = true; throw e; }
+  if (!res.ok) throw new Error("kakao books " + res.status);
+  const data = await res.json();
+  return (data.documents || []).map((d) => ({
+    title: d.title || "", publisher: d.publisher || "",
+    year: String(d.datetime || "").slice(0, 4),
+    url: coverThumbUrl(d.thumbnail || ""),
+    listPrice: d.price > 0 ? Math.round(d.price) : null,
+  })).filter((c) => c.url && c.title);
+}
+async function searchGoogleBooks(q) {
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&printType=books`);
+  if (res.status === 429) { const e = new Error("quota"); e.quota = true; throw e; }
+  if (!res.ok) throw new Error("google books " + res.status);
+  const data = await res.json();
+  return (data.items || []).map((it) => {
+    const v = it.volumeInfo || {};
+    const lp = (it.saleInfo || {}).listPrice || {};
+    return {
+      title: v.title || "", publisher: v.publisher || "",
+      year: String(v.publishedDate || "").slice(0, 4),
+      url: coverThumbUrl((v.imageLinks || {}).thumbnail || (v.imageLinks || {}).smallThumbnail || ""),
+      listPrice: lp.currencyCode === "KRW" && lp.amount ? Math.round(lp.amount) : null,
+    };
+  }).filter((c) => c.url && c.title);
+}
+async function searchOpenLibrary(q) {
+  const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8&fields=title,publisher,cover_i,first_publish_year`);
+  if (!res.ok) throw new Error("open library " + res.status);
+  const data = await res.json();
+  return (data.docs || []).filter((d) => d.cover_i && d.title).map((d) => ({
+    title: d.title, publisher: (d.publisher || [])[0] || "",
+    year: d.first_publish_year ? String(d.first_publish_year) : "",
+    url: `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`, listPrice: null,
+  }));
+}
+async function findCoverCandidates(title, publisher) {
+  const found = [], seen = new Set();
+  let quotaHit = false;
+  const add = (list) => {
+    for (const c of list) {
+      const key = (c.title + "|" + c.publisher).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key); found.push(c);
+    }
+  };
+  // 1차: 카카오 책 검색 (한국 책 표지·정가가 잘 나옴)
+  const kakaoQueries = publisher ? [`${title} ${publisher}`, title] : [title];
+  for (const q of kakaoQueries) {
+    if (found.length >= 4) break;
+    try { add(await searchKakaoBooks(q)); }
+    catch (e) { if (e.quota) quotaHit = true; break; }
+  }
+  // 2차 폴백: Google Books → Open Library
+  if (found.length < 2) {
+    const queries = [];
+    if (publisher) queries.push(`intitle:${title} inpublisher:${publisher}`, `${title} ${publisher}`);
+    queries.push(`intitle:${title}`, title);
+    for (const q of queries) {
+      if (found.length >= 4) break;
+      try { add(await searchGoogleBooks(q)); }
+      catch (e) { if (e.quota) { quotaHit = true; break; } }
+    }
+  }
+  if (found.length < 2) {
+    try { add(await searchOpenLibrary(publisher ? `${title} ${publisher}` : title)); } catch (_) {}
+  }
+  const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
+  found.sort((a, b) => {
+    const score = (c) => (norm(c.title) === norm(title) ? 2 : norm(c.title).includes(norm(title)) ? 1 : 0)
+      + (publisher && norm(c.publisher).includes(norm(publisher)) ? 2 : 0);
+    return score(b) - score(a);
+  });
+  return { candidates: found.slice(0, 4), quotaHit };
+}
+function renderCoverCandidates() {
+  const box = $("#coverCandidates");
+  box.innerHTML = coverCandidates.map((c, i) => `
+    <button class="cover-cand ${selectedCover && selectedCover.url === c.url ? "active" : ""}"
+      type="button" role="radio" aria-checked="${selectedCover && selectedCover.url === c.url}"
+      data-cover-idx="${i}">
+      <img src="${esc(c.url)}" alt="" loading="lazy" onerror="this.closest('.cover-cand').remove()" />
+      <strong>${esc(c.title)}</strong>
+      <span>${esc([c.publisher, c.year].filter(Boolean).join(" · ") || "출판사 정보 없음")}</span>
+    </button>`).join("");
+}
+function renderSelectedCover() {
+  const box = $("#coverSelected");
+  if (!selectedCover) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  $("#coverSelectedImg").src = selectedCover.url;
+  $("#coverSelectedTitle").textContent = selectedCover.title || "고른 표지";
+  $("#coverSelectedMeta").textContent = [selectedCover.publisher, selectedCover.year].filter(Boolean).join(" · ");
+}
+function pickCover(c) {
+  selectedCover = c;
+  const f = $("#sellForm");
+  if (c.publisher && !String(fieldOf(f, "publisher").value).trim()) fieldOf(f, "publisher").value = c.publisher;
+  if (c.listPrice && !String(fieldOf(f, "listPrice").value).trim()) {
+    fieldOf(f, "listPrice").value = c.listPrice;
+    updateSellProgress();
+  }
+  renderCoverCandidates(); renderSelectedCover();
+  $("#coverStatus").textContent = "이 표지로 올려요. 실물 사진을 같이 올리면 실물 사진이 먼저 보여요.";
+}
+function clearCover() {
+  selectedCover = null; coverCandidates = [];
+  renderCoverCandidates(); renderSelectedCover();
+  $("#coverStatus").textContent = "";
+}
+async function onCoverSearch() {
+  const f = $("#sellForm");
+  const title = String(fieldOf(f, "title").value).trim() || String(fieldOf(f, "course").value).trim();
+  const publisher = String(fieldOf(f, "publisher").value).trim();
+  const status = $("#coverStatus"), btn = $("#coverSearchBtn");
+  if (!title) {
+    status.textContent = "먼저 책 제목을 적어주세요.";
+    fieldOf(f, "title").focus();
+    return;
+  }
+  setBusy(btn, true, "표지 찾는 중…");
+  status.textContent = `'${title}' 표지를 찾고 있어요…`;
+  try {
+    const { candidates, quotaHit } = await findCoverCandidates(title, publisher);
+    coverCandidates = candidates;
+    renderCoverCandidates();
+    if (candidates.length) {
+      status.textContent = `표지 후보 ${candidates.length}개를 찾았어요. 내 책과 같은 걸 골라주세요.`;
+    } else if (quotaHit) {
+      status.textContent = "지금 표지 검색이 잠시 막혔어요(검색 한도). 잠시 뒤 다시 누르거나, 아래 실물 사진을 올려주세요. 표지가 없어도 매물은 올라가요.";
+    } else {
+      status.textContent = "표지를 못 찾았어요. 출판사를 적어 다시 찾거나, 아래 실물 사진을 올려주세요. 표지가 없어도 매물은 올라가요.";
+    }
+  } catch (_) {
+    status.textContent = "표지 검색에 실패했어요. 인터넷 연결을 확인하거나 실물 사진을 올려주세요.";
+  } finally { setBusy(btn, false); }
+}
+
 /* ---------- 탭 / 이벤트 ---------- */
 function switchTab(tab) {
   currentTab = tab;
@@ -1475,6 +1640,12 @@ function initEvents() {
   bindChoiceRow("gradeChoices", "grade");
   bindChoiceRow("placeChoices", "place");
   const sellForm = $("#sellForm");
+  $("#coverSearchBtn").addEventListener("click", onCoverSearch);
+  $("#coverCandidates").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cover-idx]");
+    if (b) pickCover(coverCandidates[Number(b.dataset.coverIdx)]);
+  });
+  $("#coverClearBtn").addEventListener("click", clearCover);
   sellForm.addEventListener("input", () => { updateSellProgress(); updatePriceGuide(); });
   updateSellProgress();
 
@@ -1504,21 +1675,33 @@ function initEvents() {
         price: Number(fd.get("price")) || 0, list_price: Number(fd.get("listPrice")) || null,
         place: sellChoice.place, seller_id: actor.id, seller_nickname: actor.nickname,
         seller_dept: actor.dept, seller_grade: actor.gradeYear,
+        publisher: String(fd.get("publisher") || "").trim(),
+        cover_url: selectedCover ? selectedCover.url : null,
         ...(photoUrl ? { photo_url: photoUrl } : {}),
       };
+      /* publisher 컬럼이 아직 DB에 없으면 그 필드만 빼고 다시 시도 (등록 자체는 막지 않음) */
+      const withoutPublisher = async (fn) => {
+        try { return await fn(fields); }
+        catch (err) {
+          if (!/publisher/.test(String((err && err.message) || err))) throw err;
+          const { publisher, ...rest } = fields;
+          return fn(rest);
+        }
+      };
       if (editingListingId) {
-        await dbUpdate("listings", editingListingId, fields);
+        await withoutPublisher((flds) => dbUpdate("listings", editingListingId, flds));
         const target = listings.find((x) => x.id === editingListingId);
         if (target) Object.assign(target, fields);
         editingListingId = null;
         $("#sellSubmit").textContent = "매물 올리기";
         toast("매물을 수정했어요");
       } else {
-        const row = await dbInsert("listings", { ...fields, seller_rating: null, status: "available" });
+        const row = await withoutPublisher((flds) => dbInsert("listings", { ...flds, seller_rating: null, status: "available" }));
         if (useSupabase) listings.unshift(row);
         toast("매물을 올렸어요");
       }
       sellForm.reset();
+      clearCover();
       updateSellProgress(); updatePriceGuide();
       switchTab("market"); await refresh(true);
     } catch (err) {

@@ -173,6 +173,24 @@
             <label class="field">책 제목 <em class="req">필수</em>
               <input name="title" required placeholder="예: 식품유통론" autocomplete="off" />
             </label>
+            <label class="field">출판사 <small class="optional">선택</small>
+              <input name="publisher" placeholder="예: 교문사 (알면 표지를 더 정확히 찾아요)" autocomplete="off" />
+            </label>
+            <div class="field">
+              <span class="field-label">책 표지 <small class="optional">선택</small></span>
+              <button class="secondary-btn cover-find-btn" id="coverSearchBtn" type="button">표지 자동으로 찾기</button>
+              <small class="field-hint">책 제목(과 출판사)을 적고 누르면 표지 후보를 보여줘요. 내 책과 같은 표지를 골라주세요. 못 찾으면 아래 실물 사진을 올려도 돼요.</small>
+              <p class="cover-status" id="coverStatus" aria-live="polite"></p>
+              <div class="cover-candidates" id="coverCandidates" role="radiogroup" aria-label="표지 후보"></div>
+              <div class="cover-selected hidden" id="coverSelected">
+                <img id="coverSelectedImg" alt="고른 책 표지" />
+                <div>
+                  <strong id="coverSelectedTitle"></strong>
+                  <span class="meta-line" id="coverSelectedMeta"></span>
+                  <button class="text-btn" id="coverClearBtn" type="button">표지 지우기</button>
+                </div>
+              </div>
+            </div>
             <label class="field">판수 <small class="optional">선택</small>
               <input name="edition" placeholder="예: 3판 / 2024년판 (모르면 비워두세요)" autocomplete="off" />
               <small class="field-hint">알면 적어주세요. 판수가 다르면 페이지·과제가 다를 수 있어요. 모르면 비워둬도 돼요.</small>

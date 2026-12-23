@@ -43,6 +43,7 @@ create table if not exists public.listings (
   place text default '백산관 1층 로비',
   photo_url text,                   -- 실물 사진 (압축된 data URL 또는 Storage URL)
   cover_url text,                   -- 출판사 표지 이미지 URL (선택)
+  publisher text default '',        -- 출판사 (선택, 표지 자동 찾기용)
   is_example boolean not null default false,
   seller_id text not null,
   seller_nickname text not null,
@@ -161,6 +162,7 @@ alter table public.listings add column if not exists edition text;
 alter table public.listings alter column edition drop not null;  -- 판수는 선택 입력
 alter table public.listings add column if not exists photo_url text;
 alter table public.listings add column if not exists cover_url text;
+alter table public.listings add column if not exists publisher text default '';
 alter table public.listings add column if not exists is_example boolean not null default false;
 alter table public.listings add column if not exists seller_dept text default '';
 alter table public.listings add column if not exists seller_grade text default '';

@@ -12,4 +12,7 @@
 window.APP_CONFIG = {
   supabaseUrl: "https://kellpjxhmgfroybqfays.supabase.co",      // 예: "https://abcdefgh.supabase.co"
   supabaseAnonKey: "sb_publishable_WKXwmOhMHQQZwMJTR_iNOQ_WolGMUGZ",  // 예: "eyJhbGciOi..."
+  // 카카오 책 검색 API (표지 자동 찾기용). developers.kakao.com 앱의 REST API 키.
+  // 브라우저에서 쓰는 공개 키라 여기에 넣어도 됩니다.
+  kakaoRestApiKey: "9c341a1fe23b219d1608d79909e9d92c",
 };
