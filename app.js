@@ -1485,6 +1485,145 @@ async function onCoverSearch() {
   } finally { setBusy(btn, false); }
 }
 
+/* ---------- 강의계획서 사진으로 책 찾기 (Gemini AI) ----------
+   수강 과목/강의계획서 캡처를 올리면 AI가 과목명을 읽어내고,
+   장터 매물 중 해당 강의 책이 있는 것을 과목별로 보여준다.
+   사진은 브라우저에서 압축해 Gemini로만 보내고, 서버에 저장하지 않는다. */
+let scanCourses = []; // [{ course, book }] — 사용자가 칩으로 지우거나 직접 추가할 수 있다
+
+const normName = (v) => String(v || "").toLowerCase().replace(/[\s·\-_()[\]]/g, "");
+function scanMatches(item) {
+  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  if (!keys.length) return [];
+  return listings.filter((l) => {
+    if (l.status !== "available") return false;
+    const course = normName(l.course), title = normName(l.title);
+    return keys.some((k) => course.includes(k) || k.includes(course) || title.includes(k) || k.includes(title));
+  }).sort((a, b) => a.price - b.price);
+}
+function renderScanResults() {
+  const chipBox = document.getElementById("scanCourses");
+  const resultBox = document.getElementById("scanResults");
+  if (!chipBox || !resultBox) return;
+  if (!scanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; return; }
+  chipBox.innerHTML = `<p class="scan-course-k">AI가 읽은 과목 ${scanCourses.length}개 · 틀린 과목은 ×로 지워주세요</p>
+    <div class="scan-chips">${scanCourses.map((c, i) =>
+      `<span class="scan-chip">${esc(c.course)}<button type="button" data-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
+    <div class="scan-add-row">
+      <input id="scanAddInput" type="text" placeholder="빠진 과목이 있으면 적어주세요" autocomplete="off" aria-label="과목 직접 추가" />
+      <button class="secondary-btn" id="scanAddBtn" type="button">과목 추가</button>
+    </div>`;
+  resultBox.innerHTML = scanCourses.map((c, i) => {
+    const found = scanMatches(c);
+    return `<div class="scan-group">
+      <div class="scan-group-head"><h3>${esc(c.course)}${c.book && normName(c.book) !== normName(c.course) ? ` <small>· ${esc(c.book)}</small>` : ""}</h3>
+      <span class="${found.length ? "" : "none"}">${found.length ? `매물 ${found.length}권` : "매물 없음"}</span></div>
+      ${found.length
+        ? `<div class="scan-grid">${found.map(listingCard).join("")}</div>`
+        : `<p class="scan-none">아직 이 강의 책이 장터에 없어요.
+            <button class="text-btn" data-scan-want="${i}" type="button">구해요에 올려두기</button></p>`}
+    </div>`;
+  }).join("");
+}
+async function compressForScan(file) {
+  /* 긴 변 1600px 이하 JPEG로 줄여 base64로 보낸다 (글자가 읽힐 만큼은 유지) */
+  const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = dataUrl; });
+  const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+async function readCoursesFromPhoto(dataUrl) {
+  /* 키는 서버(Vercel 환경변수)에만 있다. 사진은 /api/scan 으로 보내 과목 목록만 받는다. */
+  const base64 = dataUrl.split(",")[1] || "";
+  const res = await fetch("/api/scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image: base64 }),
+  });
+  if (!res.ok) throw new Error("scan-" + res.status);
+  const json = await res.json();
+  const seen = new Set();
+  return (json.courses || []).map((x) => ({
+    course: String(x.course || "").trim(),
+    book: String(x.book || "").trim(),
+  })).filter((x) => x.course && !seen.has(normName(x.course)) && seen.add(normName(x.course)));
+}
+function initScan() {
+  const btn = document.getElementById("scanBtn");
+  const fileInput = document.getElementById("scanFile");
+  if (!btn || !fileInput) return;
+  const status = document.getElementById("scanStatus");
+  btn.addEventListener("click", () => fileInput.click());
+  document.getElementById("scanResetBtn").addEventListener("click", () => {
+    scanCourses = [];
+    document.getElementById("scanPreviewWrap").classList.add("hidden");
+    status.textContent = "";
+    renderScanResults();
+    fileInput.value = "";
+    fileInput.click();
+  });
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    scanCourses = [];
+    renderScanResults();
+    status.innerHTML = `<span class="scan-spin" aria-hidden="true"></span>AI가 사진을 읽는 중이에요…`;
+    setBusy(btn, true, "읽는 중…");
+    try {
+      const dataUrl = await compressForScan(file);
+      const preview = document.getElementById("scanPreview");
+      preview.src = dataUrl;
+      document.getElementById("scanPreviewWrap").classList.remove("hidden");
+      scanCourses = await readCoursesFromPhoto(dataUrl);
+      if (!scanCourses.length) {
+        status.textContent = "사진에서 과목명을 찾지 못했어요. 과목 이름이 잘 보이는 화면으로 다시 캡처해서 올려주세요.";
+      } else {
+        const hit = scanCourses.filter((c) => scanMatches(c).length).length;
+        status.textContent = `과목 ${scanCourses.length}개를 읽었어요. 그중 ${hit}개 과목은 장터에 책이 있어요.`;
+      }
+      renderScanResults();
+    } catch (err) {
+      console.error(err);
+      status.textContent = "사진을 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도해주세요. 급하면 위 검색창에 강의명을 직접 적어도 돼요.";
+    } finally {
+      setBusy(btn, false);
+      fileInput.value = "";
+    }
+  });
+  document.getElementById("scanCard").addEventListener("click", (e) => {
+    const remove = e.target.closest("[data-scan-remove]");
+    if (remove) {
+      scanCourses.splice(Number(remove.dataset.scanRemove), 1);
+      renderScanResults();
+      return;
+    }
+    if (e.target.closest("#scanAddBtn")) {
+      const input = document.getElementById("scanAddInput");
+      const name = String(input.value || "").trim();
+      if (!name) return;
+      if (!scanCourses.some((c) => normName(c.course) === normName(name))) {
+        scanCourses.push({ course: name, book: "" });
+      }
+      renderScanResults();
+      return;
+    }
+    const want = e.target.closest("[data-scan-want]");
+    if (want) {
+      const c = scanCourses[Number(want.dataset.scanWant)];
+      if (c) openWantForm({ course: c.course, title: c.book || c.course });
+    }
+  });
+  document.getElementById("scanCard").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.id === "scanAddInput") {
+      e.preventDefault();
+      document.getElementById("scanAddBtn")?.click();
+    }
+  });
+}
+
 /* ---------- 탭 / 이벤트 ---------- */
 function switchTab(tab) {
   currentTab = tab;
@@ -1663,6 +1802,7 @@ function initEvents() {
   const notifyBtn = document.getElementById("notifyBtn");
   if (notifyBtn) notifyBtn.addEventListener("click", openNotifications);
   $("#newWantBtn").addEventListener("click", () => openWantForm());
+  initScan();
 
   document.addEventListener("click", (e) => {
     const fav = e.target.closest("[data-fav]");

@@ -15,4 +15,5 @@ window.APP_CONFIG = {
   // 카카오 책 검색 API (표지 자동 찾기용). developers.kakao.com 앱의 REST API 키.
   // 브라우저에서 쓰는 공개 키라 여기에 넣어도 됩니다.
   kakaoRestApiKey: "9c341a1fe23b219d1608d79909e9d92c",
+  // Gemini 키는 여기에 넣지 않습니다. Vercel 환경변수 GEMINI_API_KEY 로만 관리해요 (api/scan.js).
 };

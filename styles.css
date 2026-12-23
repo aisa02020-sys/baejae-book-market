@@ -495,3 +495,40 @@ body.ob-open{overflow:hidden}
 .ps-tier:active{transform:scale(.97)}
 .ps-note{font-size:12px;color:var(--muted);margin:0;line-height:1.6}
 .ps-market{font-size:12.5px;color:var(--green);font-weight:700;margin:0;line-height:1.6}
+
+/* ---------- 강의계획서 사진으로 책 찾기 (AI) ---------- */
+.scan-card{margin-top:18px;border:1px solid var(--line2);background:linear-gradient(180deg,var(--card),var(--paper2));
+  border-radius:10px;padding:16px;display:grid;gap:12px}
+.scan-head{display:flex;gap:10px;align-items:flex-start}
+.scan-head .ps-badge{flex:0 0 auto;margin-top:3px}
+.scan-head h2{font-family:var(--serif);font-size:18px;margin:0;line-height:1.35;color:var(--ink)}
+.scan-head p{font-size:12.5px;color:var(--muted);margin:5px 0 0;line-height:1.6}
+.scan-preview-wrap{display:grid;gap:4px;justify-items:start}
+.scan-preview-wrap img{max-width:100%;max-height:260px;border-radius:8px;border:1px solid var(--line);
+  object-fit:contain;background:var(--card)}
+.scan-status{font-size:13px;color:var(--body);font-weight:600;margin:0;line-height:1.6}
+.scan-status:empty{display:none}
+.scan-status .scan-spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line2);
+  border-top-color:var(--green);border-radius:50%;vertical-align:-2px;margin-right:7px;
+  animation:scan-spin .8s linear infinite}
+@keyframes scan-spin{to{transform:rotate(360deg)}}
+.scan-course-k{font-size:12px;font-weight:800;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+.scan-chips{display:flex;flex-wrap:wrap;gap:7px}
+.scan-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--ink);background:var(--card);
+  border-radius:999px;padding:6px 7px 6px 13px;font-size:13.5px;font-weight:700;color:var(--ink)}
+.scan-chip button{border:0;background:var(--paper2);color:var(--muted);width:22px;height:22px;
+  border-radius:50%;font-size:14px;line-height:1;cursor:pointer}
+.scan-add-row{display:flex;gap:7px;margin-top:9px}
+.scan-add-row input{flex:1;min-width:0;border:1px solid var(--line2);border-radius:8px;background:var(--card);
+  padding:10px 12px;font-size:14px}
+.scan-add-row .secondary-btn{flex:0 0 auto;min-height:42px;padding:9px 14px;font-size:13.5px}
+.scan-group{border-top:1px solid var(--line);padding-top:13px;margin-top:13px}
+.scan-group:first-child{border-top:0;padding-top:0;margin-top:0}
+.scan-group-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:9px}
+.scan-group-head h3{font-family:var(--serif);font-size:16.5px;margin:0;color:var(--ink)}
+.scan-group-head span{font-size:12px;font-weight:800;color:var(--green);white-space:nowrap}
+.scan-group-head span.none{color:var(--muted)}
+.scan-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.scan-none{font-size:13px;color:var(--muted);margin:0;line-height:1.65}
+.scan-none .text-btn{padding-top:2px}
+@media (max-width:560px){.scan-grid{grid-template-columns:1fr 1fr;gap:10px}}

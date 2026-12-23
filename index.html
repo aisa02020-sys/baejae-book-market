@@ -82,6 +82,26 @@
       </section>
       <section id="interestBar" class="interest-bar" aria-label="관심 학과와 강의 설정"></section>
 
+      <!-- 강의계획서 사진으로 책 찾기 (AI) -->
+      <section id="scanCard" class="scan-card" aria-label="강의계획서 사진으로 책 찾기">
+        <div class="scan-head">
+          <span class="ps-badge">AI</span>
+          <div>
+            <h2>강의계획서 사진으로 한 번에 찾기</h2>
+            <p>수강 과목 화면이나 강의계획서를 캡처해서 올리면, AI가 과목을 읽고 장터에 있는 책을 한 번에 찾아줘요.</p>
+          </div>
+        </div>
+        <input id="scanFile" type="file" accept="image/*" class="hidden" aria-label="강의계획서 사진 고르기" />
+        <button id="scanBtn" class="primary-btn full" type="button">사진 올려서 내 과목 책 찾기</button>
+        <div id="scanPreviewWrap" class="scan-preview-wrap hidden">
+          <img id="scanPreview" alt="올린 강의계획서 사진" />
+          <button id="scanResetBtn" class="text-btn" type="button">다른 사진 올리기</button>
+        </div>
+        <p id="scanStatus" class="scan-status" aria-live="polite"></p>
+        <div id="scanCourses"></div>
+        <div id="scanResults"></div>
+      </section>
+
       <!-- 장터 -->
       <section id="view-market" class="view active" aria-label="장터">
         <div class="toolbar">
