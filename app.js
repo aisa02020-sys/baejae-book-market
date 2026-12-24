@@ -1489,17 +1489,70 @@ async function onCoverSearch() {
    수강 과목/강의계획서 캡처를 올리면 AI가 과목명을 읽어내고,
    장터 매물 중 해당 강의 책이 있는 것을 과목별로 보여준다.
    사진은 브라우저에서 압축해 Gemini로만 보내고, 서버에 저장하지 않는다. */
-let scanCourses = []; // [{ course, book }] — 사용자가 칩으로 지우거나 직접 추가할 수 있다
+let scanCourses = []; // [{ course, bookTitle, author, publisher }] — 강의명과 교재명은 다를 수 있다
 
-const normName = (v) => String(v || "").toLowerCase().replace(/[\s·\-_()[\]]/g, "");
+const normName = (v) => String(v || "").toLowerCase().replace(/[\s·\-_()[\],.]/g, "");
+function nameKeyHit(key, value) {
+  const v = normName(value);
+  return Boolean(key && v && key.length >= 2 && v.length >= 2 && (v.includes(key) || key.includes(v)));
+}
+/* 강의명과 책 제목은 다른 경우가 많다(예: 식품유통론 강의 → 농식품유통론 교재).
+   이미 쌓인 매물·구해요의 (강의명, 책제목) 쌍으로 서로를 추정해 매칭 키를 넓힌다. */
+function courseBookPairs() {
+  const pairs = [];
+  listings.forEach((l) => { if (l.course && l.title) pairs.push({ course: l.course, title: l.title, example: Boolean(l.is_example) }); });
+  wants.forEach((w) => { if (w.course && w.title) pairs.push({ course: w.course, title: w.title, example: Boolean(w.is_example) }); });
+  return pairs;
+}
+function knownBooksFor(item) {
+  /* 이 강의는 보통 어떤 책을 쓰는지: 강의명이 맞는 쌍의 책 제목을 빈도순으로 */
+  const counts = new Map();
+  courseBookPairs().forEach((p) => {
+    if (!nameKeyHit(normName(item.course), p.course)) return;
+    if (normName(p.title) === normName(item.course)) return;
+    const cur = counts.get(normName(p.title)) || { title: p.title, n: 0, example: true };
+    cur.n += 1; cur.example = cur.example && p.example;
+    counts.set(normName(p.title), cur);
+  });
+  return [...counts.values()].sort((a, b) => (a.example - b.example) || (b.n - a.n)).map((x) => x.title);
+}
+function knownCoursesFor(item) {
+  const book = item.bookTitle || item.book;
+  if (!book) return [];
+  const counts = new Map();
+  courseBookPairs().forEach((p) => {
+    if (!nameKeyHit(normName(book), p.title)) return;
+    if (normName(p.course) === normName(book)) return;
+    const cur = counts.get(normName(p.course)) || { course: p.course, n: 0, example: true };
+    cur.n += 1; cur.example = cur.example && p.example;
+    counts.set(normName(p.course), cur);
+  });
+  return [...counts.values()].sort((a, b) => (a.example - b.example) || (b.n - a.n)).map((x) => x.course);
+}
+function scanKeys(item) {
+  const book = item.bookTitle || item.book || "";
+  const names = [item.course, book, ...knownBooksFor(item), ...knownCoursesFor(item)];
+  return [...new Set(names.map(normName).filter((k) => k.length >= 2))];
+}
+function scanBookLabel(item) {
+  const book = item.bookTitle || item.book || "";
+  if (book && normName(book) !== normName(item.course)) {
+    const extra = [item.author, item.publisher].filter(Boolean).join(" · ");
+    return `교재: ${book}${extra ? ` (${extra})` : ""}`;
+  }
+  const known = knownBooksFor(item)[0];
+  return known ? `장터에선 보통 「${known}」 책을 써요` : "";
+}
+function scanChipLabel(item) {
+  const book = item.bookTitle || item.book || "";
+  return book && normName(book) !== normName(item.course) ? `${item.course} · 교재: ${book}` : item.course;
+}
 function scanMatches(item) {
-  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  const keys = scanKeys(item);
   if (!keys.length) return [];
-  return listings.filter((l) => {
-    if (l.status !== "available") return false;
-    const course = normName(l.course), title = normName(l.title);
-    return keys.some((k) => course.includes(k) || k.includes(course) || title.includes(k) || k.includes(title));
-  }).sort((a, b) => a.price - b.price);
+  return listings.filter((l) => l.status === "available"
+    && keys.some((k) => nameKeyHit(k, l.course) || nameKeyHit(k, l.title)))
+    .sort((a, b) => a.price - b.price);
 }
 function renderScanResults() {
   const chipBox = document.getElementById("scanCourses");
@@ -1508,15 +1561,15 @@ function renderScanResults() {
   if (!scanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; return; }
   chipBox.innerHTML = `<p class="scan-course-k">AI가 읽은 과목 ${scanCourses.length}개 · 틀린 과목은 ×로 지워주세요</p>
     <div class="scan-chips">${scanCourses.map((c, i) =>
-      `<span class="scan-chip">${esc(c.course)}<button type="button" data-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
+      `<span class="scan-chip">${esc(scanChipLabel(c))}<button type="button" data-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
     <div class="scan-add-row">
-      <input id="scanAddInput" type="text" placeholder="빠진 과목이 있으면 적어주세요" autocomplete="off" aria-label="과목 직접 추가" />
+      <input id="scanAddInput" type="text" placeholder="빠진 과목 추가 (예: 식품유통론 / 농식품유통론)" autocomplete="off" aria-label="과목 직접 추가" />
       <button class="secondary-btn" id="scanAddBtn" type="button">과목 추가</button>
     </div>`;
   resultBox.innerHTML = scanCourses.map((c, i) => {
     const found = scanMatches(c);
     return `<div class="scan-group">
-      <div class="scan-group-head"><h3>${esc(c.course)}${c.book && normName(c.book) !== normName(c.course) ? ` <small>· ${esc(c.book)}</small>` : ""}</h3>
+      <div class="scan-group-head"><h3>${esc(c.course)}${scanBookLabel(c) ? ` <small>· ${esc(scanBookLabel(c))}</small>` : ""}</h3>
       <span class="${found.length ? "" : "none"}">${found.length ? `매물 ${found.length}권` : "매물 없음"}</span></div>
       ${found.length
         ? `<div class="scan-grid">${found.map(listingCard).join("")}</div>`
@@ -1546,10 +1599,17 @@ async function readCoursesFromPhoto(dataUrl) {
   if (!res.ok) throw new Error("scan-" + res.status);
   const json = await res.json();
   const seen = new Set();
-  return (json.courses || []).map((x) => ({
-    course: String(x.course || "").trim(),
-    book: String(x.book || "").trim(),
-  })).filter((x) => x.course && !seen.has(normName(x.course)) && seen.add(normName(x.course)));
+  return (json.courses || []).map((x) => {
+    const course = String(x.course || "").trim();
+    let bookTitle = String(x.bookTitle || x.book || "").trim();
+    if (normName(bookTitle) === normName(course)) bookTitle = "";
+    return {
+      course,
+      bookTitle,
+      author: String(x.author || "").trim(),
+      publisher: String(x.publisher || "").trim(),
+    };
+  }).filter((x) => x.course && !seen.has(normName(x.course)) && seen.add(normName(x.course)));
 }
 function initScan() {
   const btn = document.getElementById("scanBtn");
@@ -1604,8 +1664,9 @@ function initScan() {
       const input = document.getElementById("scanAddInput");
       const name = String(input.value || "").trim();
       if (!name) return;
-      if (!scanCourses.some((c) => normName(c.course) === normName(name))) {
-        scanCourses.push({ course: name, book: "" });
+      const [courseName, bookName] = name.split("/").map((v) => v.trim());
+      if (!scanCourses.some((c) => normName(c.course) === normName(courseName))) {
+        scanCourses.push({ course: courseName, bookTitle: bookName || "", author: "", publisher: "" });
       }
       renderScanResults();
       return;
@@ -1613,7 +1674,7 @@ function initScan() {
     const want = e.target.closest("[data-scan-want]");
     if (want) {
       const c = scanCourses[Number(want.dataset.scanWant)];
-      if (c) openWantForm({ course: c.course, title: c.book || c.course });
+      if (c) openWantForm({ course: c.course, title: c.bookTitle || knownBooksFor(c)[0] || c.course });
     }
   });
   document.getElementById("scanCard").addEventListener("keydown", (e) => {
@@ -1629,19 +1690,18 @@ function initScan() {
    지난 학기 시간표/수강 과목 캡처를 올리면 AI가 과목을 읽고,
    과목마다 구해요 수요(찾는 사람 수)와 기존 매물 시세를 보여준다.
    사진은 구매용 찾기와 같은 /api/scan 을 재사용하고, 서버에 저장하지 않는다. */
-let sellScanCourses = []; // [{ course, book }]
+let sellScanCourses = []; // [{ course, bookTitle, author, publisher }]
 function nameHit(keys, a, b) {
-  const x = normName(a), y = normName(b);
-  return keys.some((k) => (x && (x.includes(k) || k.includes(x))) || (y && (y.includes(k) || k.includes(y))));
+  return keys.some((k) => nameKeyHit(k, a) || nameKeyHit(k, b));
 }
 function sellScanDemand(item) {
-  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  const keys = scanKeys(item);
   if (!keys.length) return [];
   /* 예시 글과 내 구해요는 수요로 세지 않는다 */
   return wants.filter((w) => !w.is_example && w.buyer_id !== actor.id && nameHit(keys, w.course, w.title));
 }
 function sellScanMarket(item) {
-  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  const keys = scanKeys(item);
   if (!keys.length) return [];
   return listings.filter((l) => l.status === "available" && !l.is_example && l.seller_id !== actor.id && nameHit(keys, l.course, l.title))
     .sort((a, b) => a.price - b.price);
@@ -1653,9 +1713,9 @@ function renderSellScanResults() {
   if (!sellScanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; return; }
   chipBox.innerHTML = `<p class="scan-course-k">AI가 읽은 과목 ${sellScanCourses.length}개 · 팔 책이 없는 과목은 ×로 지워주세요</p>
     <div class="scan-chips">${sellScanCourses.map((c, i) =>
-      `<span class="scan-chip">${esc(c.course)}<button type="button" data-sell-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
+      `<span class="scan-chip">${esc(scanChipLabel(c))}<button type="button" data-sell-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
     <div class="scan-add-row">
-      <input id="sellScanAddInput" type="text" placeholder="빠진 과목이 있으면 적어주세요" autocomplete="off" aria-label="과목 직접 추가" />
+      <input id="sellScanAddInput" type="text" placeholder="빠진 과목 추가 (예: 식품유통론 / 농식품유통론)" autocomplete="off" aria-label="과목 직접 추가" />
       <button class="secondary-btn" id="sellScanAddBtn" type="button">과목 추가</button>
     </div>`;
   /* 찾는 사람이 있는 과목을 위로 — 팔릴 확률이 높은 책부터 */
@@ -1670,7 +1730,7 @@ function renderSellScanResults() {
       ? `<p class="sell-scan-market">지금 장터 시세 ${won(market[0].price)}${market.length > 1 ? ` ~ ${won(market[market.length - 1].price)}` : ""} · 매물 ${market.length}권</p>`
       : `<p class="sell-scan-market">지금 장터에 같은 강의 매물이 없어요 — 첫 매물이 될 수 있어요.</p>`;
     return `<div class="scan-group sell-scan-group${demand.length ? " hot" : ""}">
-      <div class="scan-group-head"><h3>${esc(c.course)}${c.book && normName(c.book) !== normName(c.course) ? ` <small>· ${esc(c.book)}</small>` : ""}</h3>
+      <div class="scan-group-head"><h3>${esc(c.course)}${scanBookLabel(c) ? ` <small>· ${esc(scanBookLabel(c))}</small>` : ""}</h3>
       <span class="${demand.length ? "" : "none"}">${demand.length ? `찾는 사람 ${demand.length}명` : "수요 없음"}</span></div>
       ${demandLine}${marketLine}
       <button class="primary-btn small sell-scan-sell" data-sell-scan-sell="${i}" type="button">이 책 팔기</button>
@@ -1683,13 +1743,22 @@ function startSellFromScan(item) {
   $("#sellSubmit").textContent = "매물 올리기";
   switchTab("sell");
   const f = $("#sellForm");
+  /* 강의명과 책 제목은 따로 채운다. 교재명을 모르면 장터에서 이 강의에 쓰는 책을 추정해 넣고,
+     그래도 모르면 책 제목 칸은 비워둔다(강의명을 복사하면 표지 검색이 틀어진다). */
+  const bookTitle = item.bookTitle || knownBooksFor(item)[0] || "";
   fieldOf(f, "course").value = item.course;
-  fieldOf(f, "title").value = item.book || item.course;
+  fieldOf(f, "title").value = bookTitle;
+  if (item.publisher) fieldOf(f, "publisher").value = item.publisher;
   updateSellProgress(); updatePriceSuggest();
   f.scrollIntoView({ behavior: "smooth", block: "start" });
-  toast(`${item.course} 책 정보를 채워뒀어요. 표지부터 찾아볼게요`);
-  /* 표지·정가를 바로 찾아 가격 추천까지 이어지게 한다 */
-  setTimeout(() => { onCoverSearch(); }, 350);
+  if (bookTitle) {
+    toast(`${item.course} · 「${bookTitle}」 정보를 채워뒀어요. 표지부터 찾아볼게요`);
+    /* 표지·정가는 책 제목+출판사로 바로 찾아 가격 추천까지 이어지게 한다 */
+    setTimeout(() => { onCoverSearch(); }, 350);
+  } else {
+    toast(`${item.course} 강의명만 채웠어요. 책 제목을 적어주세요 (강의명과 다를 수 있어요)`);
+    setTimeout(() => { fieldOf(f, "title").focus(); }, 350);
+  }
 }
 function initSellScan() {
   const btn = document.getElementById("sellScanBtn");
@@ -1743,8 +1812,9 @@ function initSellScan() {
       const input = document.getElementById("sellScanAddInput");
       const name = String(input.value || "").trim();
       if (!name) return;
-      if (!sellScanCourses.some((c) => normName(c.course) === normName(name))) {
-        sellScanCourses.push({ course: name, book: "" });
+      const [courseName, bookName] = name.split("/").map((v) => v.trim());
+      if (!sellScanCourses.some((c) => normName(c.course) === normName(courseName))) {
+        sellScanCourses.push({ course: courseName, bookTitle: bookName || "", author: "", publisher: "" });
       }
       renderSellScanResults();
       return;
