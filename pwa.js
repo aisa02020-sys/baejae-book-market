@@ -1,8 +1,18 @@
 /* 배재북장 PWA — 서비스 워커 등록 + 홈 화면 추가 안내 */
 (function () {
   if ("serviceWorker" in navigator) {
+    // 새 서비스 워커가 활성화되면 한 번만 자동 새로고침해 최신 화면을 보여준다
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    });
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
+      navigator.serviceWorker.register("/sw.js")
+        .then((reg) => reg.update())
+        .catch(() => {});
     });
   }
 
