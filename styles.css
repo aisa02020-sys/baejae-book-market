@@ -27,21 +27,32 @@ input,textarea,select{font-family:inherit;font-size:16px;color:var(--ink)}
   .bottom-nav{max-width:760px!important}
   .sheet{max-width:760px!important}
   .desktop-nav{display:flex!important}
-  .desktop-only{display:inline-flex!important}
+  .topbar-actions .desktop-only{display:inline-flex!important}
 }
-.desktop-only{display:none}
+.desktop-only{display:none!important}
 
 /* ---------- 헤더 ---------- */
 .topbar{padding:24px 20px 0}
 .eyebrow{font-size:11px;letter-spacing:.3em;color:var(--accent);font-weight:800}
 .brand-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:7px}
-.brand{text-decoration:none;color:inherit}
-.brand-text strong{display:block;font-family:var(--serif);font-size:40px;line-height:1;letter-spacing:-.02em;font-weight:900}
+.brand{text-decoration:none;color:inherit;min-width:0}
+.brand-text strong{display:block;font-family:var(--serif);font-size:40px;line-height:1;letter-spacing:-.02em;font-weight:900;white-space:nowrap}
 .brand-text strong em{font-style:normal;color:var(--accent)}
-.brand-text small{display:block;font-family:var(--serif);font-size:13.5px;color:var(--muted);margin-top:9px;line-height:1.55}
-.topbar-actions{display:flex;gap:8px;align-items:center;padding-top:4px}
+.brand-sub{font-family:var(--serif);font-size:13.5px;color:var(--muted);margin:9px 0 0;line-height:1.55;word-break:keep-all;overflow-wrap:break-word}
+.topbar-actions{display:flex;gap:8px;align-items:center;padding-top:4px;flex:0 0 auto}
+.topbar-actions button{white-space:nowrap;flex:0 0 auto}
 .profile-btn{border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--body);
-  font-size:13px;font-weight:700;padding:10px 14px;min-height:42px}
+  font-size:13px;font-weight:700;padding:10px 14px;min-height:42px;white-space:nowrap}
+@media(max-width:560px){
+  .topbar{padding:20px 18px 0}
+  .eyebrow{font-size:10.5px;letter-spacing:.22em;white-space:nowrap}
+  .brand-row{gap:8px;align-items:center}
+  .brand-text strong{font-size:33px}
+  .brand-sub{font-size:13px;margin-top:8px}
+  .topbar-actions{gap:6px;padding-top:0}
+  .profile-btn{font-size:12.5px;padding:9px 11px;min-height:40px}
+  .head-meta{flex-direction:column;gap:2px}
+}
 .rule{height:3px;background:var(--ink);margin-top:18px;position:relative}
 .rule:after{content:"";position:absolute;left:0;right:0;top:5px;height:1px;background:var(--ink)}
 .head-meta{display:flex;justify-content:space-between;gap:10px;margin-top:11px;font-size:12px;color:var(--muted);flex-wrap:wrap}
