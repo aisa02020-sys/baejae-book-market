@@ -490,7 +490,7 @@ function renderInterestBar() {
   el.innerHTML = `<div class="interest-head"><strong>내 관심 학과·강의</strong><span>${actor.interests.length ? "관심 매물을 먼저 보여줘요" : "고르면 관심 매물을 홈에서 먼저 보여줘요"}</span></div>
     <div class="interest-chips">${options.map((o) => `<button class="ob-chip ${actor.interests.includes(o) ? "active" : ""}" data-interest="${esc(o)}" type="button" aria-pressed="${actor.interests.includes(o)}">${esc(o)}</button>`).join("")}</div>`;
 }
-function renderAll() { renderMarket(); renderWants(); renderTrades(); renderFavorites(); renderProfileBtn(); renderPick(); renderInterestBar(); renderNotifyBadge(); }
+function renderAll() { renderMarket(); renderWants(); renderTrades(); renderFavorites(); renderProfileBtn(); renderPick(); renderInterestBar(); renderNotifyBadge(); renderScanResults(); renderSellScanResults(); }
 
 /* ---------- 오버레이 시트 ---------- */
 let lastFocus = null;
@@ -1624,6 +1624,142 @@ function initScan() {
   });
 }
 
+
+/* ---------- 강의시간표 사진으로 팔기 (Gemini AI) ----------
+   지난 학기 시간표/수강 과목 캡처를 올리면 AI가 과목을 읽고,
+   과목마다 구해요 수요(찾는 사람 수)와 기존 매물 시세를 보여준다.
+   사진은 구매용 찾기와 같은 /api/scan 을 재사용하고, 서버에 저장하지 않는다. */
+let sellScanCourses = []; // [{ course, book }]
+function nameHit(keys, a, b) {
+  const x = normName(a), y = normName(b);
+  return keys.some((k) => (x && (x.includes(k) || k.includes(x))) || (y && (y.includes(k) || k.includes(y))));
+}
+function sellScanDemand(item) {
+  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  if (!keys.length) return [];
+  /* 예시 글과 내 구해요는 수요로 세지 않는다 */
+  return wants.filter((w) => !w.is_example && w.buyer_id !== actor.id && nameHit(keys, w.course, w.title));
+}
+function sellScanMarket(item) {
+  const keys = [item.course, item.book].map(normName).filter((k) => k.length >= 2);
+  if (!keys.length) return [];
+  return listings.filter((l) => l.status === "available" && !l.is_example && l.seller_id !== actor.id && nameHit(keys, l.course, l.title))
+    .sort((a, b) => a.price - b.price);
+}
+function renderSellScanResults() {
+  const chipBox = document.getElementById("sellScanCourses");
+  const resultBox = document.getElementById("sellScanResults");
+  if (!chipBox || !resultBox) return;
+  if (!sellScanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; return; }
+  chipBox.innerHTML = `<p class="scan-course-k">AI가 읽은 과목 ${sellScanCourses.length}개 · 팔 책이 없는 과목은 ×로 지워주세요</p>
+    <div class="scan-chips">${sellScanCourses.map((c, i) =>
+      `<span class="scan-chip">${esc(c.course)}<button type="button" data-sell-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
+    <div class="scan-add-row">
+      <input id="sellScanAddInput" type="text" placeholder="빠진 과목이 있으면 적어주세요" autocomplete="off" aria-label="과목 직접 추가" />
+      <button class="secondary-btn" id="sellScanAddBtn" type="button">과목 추가</button>
+    </div>`;
+  /* 찾는 사람이 있는 과목을 위로 — 팔릴 확률이 높은 책부터 */
+  const rows = sellScanCourses.map((c, i) => ({ c, i, demand: sellScanDemand(c), market: sellScanMarket(c) }))
+    .sort((a, b) => b.demand.length - a.demand.length || a.market.length - b.market.length);
+  resultBox.innerHTML = rows.map(({ c, i, demand, market }) => {
+    const maxWant = demand.reduce((m, w) => Math.max(m, Number(w.max_price) || 0), 0);
+    const demandLine = demand.length
+      ? `<p class="sell-scan-demand">🔥 찾는 사람 ${demand.length}명${maxWant ? ` · 최대 ${won(maxWant)}까지 사겠다고 했어요` : ""} — 지금 올리면 팔릴 확률이 높아요</p>`
+      : `<p class="sell-scan-quiet">아직 찾는 사람은 없어요. 그래도 개강 때 후배가 검색할 수 있어요.</p>`;
+    const marketLine = market.length
+      ? `<p class="sell-scan-market">지금 장터 시세 ${won(market[0].price)}${market.length > 1 ? ` ~ ${won(market[market.length - 1].price)}` : ""} · 매물 ${market.length}권</p>`
+      : `<p class="sell-scan-market">지금 장터에 같은 강의 매물이 없어요 — 첫 매물이 될 수 있어요.</p>`;
+    return `<div class="scan-group sell-scan-group${demand.length ? " hot" : ""}">
+      <div class="scan-group-head"><h3>${esc(c.course)}${c.book && normName(c.book) !== normName(c.course) ? ` <small>· ${esc(c.book)}</small>` : ""}</h3>
+      <span class="${demand.length ? "" : "none"}">${demand.length ? `찾는 사람 ${demand.length}명` : "수요 없음"}</span></div>
+      ${demandLine}${marketLine}
+      <button class="primary-btn small sell-scan-sell" data-sell-scan-sell="${i}" type="button">이 책 팔기</button>
+    </div>`;
+  }).join("");
+}
+function startSellFromScan(item) {
+  if (!item) return;
+  editingListingId = null;
+  $("#sellSubmit").textContent = "매물 올리기";
+  switchTab("sell");
+  const f = $("#sellForm");
+  fieldOf(f, "course").value = item.course;
+  fieldOf(f, "title").value = item.book || item.course;
+  updateSellProgress(); updatePriceSuggest();
+  f.scrollIntoView({ behavior: "smooth", block: "start" });
+  toast(`${item.course} 책 정보를 채워뒀어요. 표지부터 찾아볼게요`);
+  /* 표지·정가를 바로 찾아 가격 추천까지 이어지게 한다 */
+  setTimeout(() => { onCoverSearch(); }, 350);
+}
+function initSellScan() {
+  const btn = document.getElementById("sellScanBtn");
+  const fileInput = document.getElementById("sellScanFile");
+  if (!btn || !fileInput) return;
+  const status = document.getElementById("sellScanStatus");
+  btn.addEventListener("click", () => fileInput.click());
+  document.getElementById("sellScanResetBtn").addEventListener("click", () => {
+    sellScanCourses = [];
+    document.getElementById("sellScanPreviewWrap").classList.add("hidden");
+    status.textContent = "";
+    renderSellScanResults();
+    fileInput.value = "";
+    fileInput.click();
+  });
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    sellScanCourses = [];
+    renderSellScanResults();
+    status.innerHTML = `<span class="scan-spin" aria-hidden="true"></span>AI가 사진을 읽는 중이에요…`;
+    setBusy(btn, true, "읽는 중…");
+    try {
+      const dataUrl = await compressForScan(file);
+      document.getElementById("sellScanPreview").src = dataUrl;
+      document.getElementById("sellScanPreviewWrap").classList.remove("hidden");
+      sellScanCourses = await readCoursesFromPhoto(dataUrl);
+      if (!sellScanCourses.length) {
+        status.textContent = "사진에서 과목명을 찾지 못했어요. 과목 이름이 잘 보이는 시간표 화면으로 다시 캡처해서 올려주세요.";
+      } else {
+        const hot = sellScanCourses.filter((c) => sellScanDemand(c).length).length;
+        status.textContent = `과목 ${sellScanCourses.length}개를 읽었어요.${hot ? ` 그중 ${hot}개 과목은 찾는 사람이 있어요.` : " 아직 찾는 사람은 없지만, 올려두면 개강 때 후배가 찾을 수 있어요."}`;
+      }
+      renderSellScanResults();
+    } catch (err) {
+      console.error(err);
+      status.textContent = "사진을 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도해주세요. 급하면 아래 폼에 강의명을 직접 적어도 돼요.";
+    } finally {
+      setBusy(btn, false);
+      fileInput.value = "";
+    }
+  });
+  document.getElementById("sellScanCard").addEventListener("click", (e) => {
+    const remove = e.target.closest("[data-sell-scan-remove]");
+    if (remove) {
+      sellScanCourses.splice(Number(remove.dataset.sellScanRemove), 1);
+      renderSellScanResults();
+      return;
+    }
+    if (e.target.closest("#sellScanAddBtn")) {
+      const input = document.getElementById("sellScanAddInput");
+      const name = String(input.value || "").trim();
+      if (!name) return;
+      if (!sellScanCourses.some((c) => normName(c.course) === normName(name))) {
+        sellScanCourses.push({ course: name, book: "" });
+      }
+      renderSellScanResults();
+      return;
+    }
+    const sell = e.target.closest("[data-sell-scan-sell]");
+    if (sell) startSellFromScan(sellScanCourses[Number(sell.dataset.sellScanSell)]);
+  });
+  document.getElementById("sellScanCard").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.id === "sellScanAddInput") {
+      e.preventDefault();
+      document.getElementById("sellScanAddBtn")?.click();
+    }
+  });
+}
+
 /* ---------- 탭 / 이벤트 ---------- */
 function switchTab(tab) {
   currentTab = tab;
@@ -1803,6 +1939,7 @@ function initEvents() {
   if (notifyBtn) notifyBtn.addEventListener("click", openNotifications);
   $("#newWantBtn").addEventListener("click", () => openWantForm());
   initScan();
+  initSellScan();
 
   document.addEventListener("click", (e) => {
     const fav = e.target.closest("[data-fav]");
@@ -1847,6 +1984,11 @@ function initEvents() {
     const trade = e.target.closest("[data-open-trade]");
     if (trade) return openTrade(trade.dataset.openTrade);
     if (e.target.closest("[data-go-trades]")) { closeSheet(); return switchTab("trades"); }
+    if (e.target.closest("[data-go-sell-scan]")) {
+      switchTab("sell");
+      document.getElementById("sellScanCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (e.target.closest("[data-go-sell]")) return switchTab("sell");
     if (e.target.closest("[data-want-from-search]")) return openWantForm({ course: query, title: query });
     const wantSell = e.target.closest("[data-want-sell]");

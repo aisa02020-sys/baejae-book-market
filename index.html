@@ -106,6 +106,7 @@
         <p id="scanStatus" class="scan-status" aria-live="polite"></p>
         <div id="scanCourses"></div>
         <div id="scanResults"></div>
+        <button class="text-btn scan-sell-link" data-go-sell-scan type="button">팔 책이 있으면 시간표 사진으로 한 번에 팔기 →</button>
       </section>
 
       <!-- 장터 -->
@@ -182,6 +183,25 @@
           <p class="form-progress" id="sellProgress" aria-live="polite"></p>
       </div>
       <p id="sellSellerLine" class="seller-line" aria-live="polite"></p>
+        <!-- 강의시간표 사진으로 팔기 (AI) -->
+        <section id="sellScanCard" class="scan-card sell-scan-card" aria-label="강의시간표 사진으로 책 팔기">
+          <div class="scan-head">
+            <span class="ps-badge">AI</span>
+            <div>
+              <h2>시간표 사진으로 한 번에 팔기</h2>
+              <p>지난 학기 시간표나 수강 과목 화면을 올리면, AI가 과목을 읽고 어떤 책이 잘 팔릴지 알려줘요. 찾는 사람이 있는 책부터 올려보세요.</p>
+            </div>
+          </div>
+          <input id="sellScanFile" type="file" accept="image/*" class="hidden" aria-label="강의시간표 사진 고르기" />
+          <button id="sellScanBtn" class="primary-btn full" type="button">사진 올려서 팔 책 찾기</button>
+          <div id="sellScanPreviewWrap" class="scan-preview-wrap hidden">
+            <img id="sellScanPreview" alt="올린 강의시간표 사진" />
+            <button id="sellScanResetBtn" class="text-btn" type="button">다른 사진 올리기</button>
+          </div>
+          <p id="sellScanStatus" class="scan-status" aria-live="polite"></p>
+          <div id="sellScanCourses"></div>
+          <div id="sellScanResults"></div>
+        </section>
         <form id="sellForm" class="form-card" novalidate>
           <fieldset class="form-section">
             <legend><span class="step-num">1</span> 어떤 책인지 적어주세요</legend>

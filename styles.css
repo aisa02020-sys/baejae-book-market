@@ -545,3 +545,13 @@ body.ob-open{overflow:hidden}
 .install-btn{flex:0 0 auto;border:0;border-radius:999px;background:var(--accent);color:#fff;
   font-size:14px;font-weight:800;padding:10px 18px}
 .install-close{flex:0 0 auto;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:6px}
+
+/* ---------- 강의시간표 사진으로 팔기 (AI) ---------- */
+.sell-scan-card{margin:0 0 18px}
+.scan-sell-link{margin-top:2px;font-weight:700}
+.sell-scan-group.hot{border:1px solid var(--green);border-radius:10px;padding:13px;margin-top:13px;
+  background:linear-gradient(180deg,var(--card),var(--paper2))}
+.sell-scan-demand{font-size:13.5px;font-weight:800;color:var(--green);margin:0 0 5px;line-height:1.6}
+.sell-scan-quiet{font-size:13px;color:var(--muted);margin:0 0 5px;line-height:1.6}
+.sell-scan-market{font-size:12.5px;color:var(--body);margin:0 0 11px;line-height:1.6}
+.sell-scan-sell{min-height:40px}
