@@ -1243,8 +1243,8 @@ function initOnboarding() {
     toast(`${actor.nickname}님, 환영해요`);
   });
 
-  /* 첫 방문(온보딩 미완료 + 둘러보기 선택 안 함)이면 온보딩부터 보여준다 */
-  if (!actor.onboarded && !actor.guest) showOnboarding();
+  /* 첫 방문에는 장터부터 보여준다. 온보딩은 구매 신청/책 팔기/구해요를
+     누를 때 requireOnboarded가 연다 (가상 사용자 테스트: 첫 화면 오버레이 이탈 방지) */
 }
 
 /* ---------- 내 매물 관리 / 신고 ---------- */
