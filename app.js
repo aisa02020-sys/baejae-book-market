@@ -1271,6 +1271,7 @@ function startEditListing(id) {
     });
   }
   $$("#conditionChecks input").forEach((c) => { c.checked = (l.conditions || []).includes(c.value); });
+  setSellMore(true); /* 수정할 때는 접힌 항목까지 다 보여준다 */
   priceAuto = false; /* 이미 올라간 가격은 판매자가 정한 값으로 보고 자동으로 바꾸지 않는다 */
   $("#sellSubmit").textContent = "수정 저장하기";
   updateSellProgress(); updatePriceGuide();
@@ -1458,6 +1459,7 @@ function clearCover() {
   $("#coverStatus").textContent = "";
 }
 async function onCoverSearch() {
+  setSellMore(true); /* 표지 후보가 접힌 영역에 있어 먼저 펼친다 */
   const f = $("#sellForm");
   const title = String(fieldOf(f, "title").value).trim() || String(fieldOf(f, "course").value).trim();
   const publisher = String(fieldOf(f, "publisher").value).trim();
@@ -1710,7 +1712,8 @@ function renderSellScanResults() {
   const chipBox = document.getElementById("sellScanCourses");
   const resultBox = document.getElementById("sellScanResults");
   if (!chipBox || !resultBox) return;
-  if (!sellScanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; return; }
+  if (!sellScanCourses.length) { chipBox.innerHTML = ""; resultBox.innerHTML = ""; if (bulkItems.length) clearBulk(); return; }
+  if (bulkItems.length && bulkSourceKey !== bulkCoursesKey()) clearBulk();
   chipBox.innerHTML = `<p class="scan-course-k">AI가 읽은 과목 ${sellScanCourses.length}개 · 팔 책이 없는 과목은 ×로 지워주세요</p>
     <div class="scan-chips">${sellScanCourses.map((c, i) =>
       `<span class="scan-chip">${esc(scanChipLabel(c))}<button type="button" data-sell-scan-remove="${i}" aria-label="${esc(c.course)} 지우기">×</button></span>`).join("")}</div>
@@ -1721,7 +1724,12 @@ function renderSellScanResults() {
   /* 찾는 사람이 있는 과목을 위로 — 팔릴 확률이 높은 책부터 */
   const rows = sellScanCourses.map((c, i) => ({ c, i, demand: sellScanDemand(c), market: sellScanMarket(c) }))
     .sort((a, b) => b.demand.length - a.demand.length || a.market.length - b.market.length);
-  resultBox.innerHTML = rows.map(({ c, i, demand, market }) => {
+  const bulkCta = `<div class="bulk-cta">
+      <div><strong>읽은 과목 ${sellScanCourses.length}개, 한 번에 등록할 수 있어요</strong>
+      <span>과목마다 상태·가격만 정하면 표지와 추천 가격은 자동으로 채워져요.</span></div>
+      <button class="primary-btn small" type="button" data-bulk-open>한 번에 등록하기</button>
+    </div>`;
+  resultBox.innerHTML = bulkCta + rows.map(({ c, i, demand, market }) => {
     const maxWant = demand.reduce((m, w) => Math.max(m, Number(w.max_price) || 0), 0);
     const demandLine = demand.length
       ? `<p class="sell-scan-demand">🔥 찾는 사람 ${demand.length}명${maxWant ? ` · 최대 ${won(maxWant)}까지 사겠다고 했어요` : ""} — 지금 올리면 팔릴 확률이 높아요</p>`
@@ -1819,6 +1827,7 @@ function initSellScan() {
       renderSellScanResults();
       return;
     }
+    if (e.target.closest("[data-bulk-open]")) { openBulk(); return; }
     const sell = e.target.closest("[data-sell-scan-sell]");
     if (sell) startSellFromScan(sellScanCourses[Number(sell.dataset.sellScanSell)]);
   });
@@ -1826,6 +1835,461 @@ function initSellScan() {
     if (e.key === "Enter" && e.target.id === "sellScanAddInput") {
       e.preventDefault();
       document.getElementById("sellScanAddBtn")?.click();
+    }
+  });
+}
+
+/* ---------- 시간표 스캔 후 일괄 등록 ----------
+   읽은 과목을 한 번에 등록한다. 과목마다 등록 체크박스·상태 등급·가격만 빠르게 정하면 되고,
+   표지는 카카오 책 검색으로 자동 매칭을 시도해 실패하면 CSS 표지로 올라간다.
+   가격은 기존 AI 가격 추천 규칙(등급 비율 + 상태 항목 가감)을 그대로 재사용한다.
+   잘못된 매물이 올라가지 않도록 등록 전 확인 단계를 거친다. */
+let bulkItems = [];
+let bulkStage = "edit"; // edit | confirm | done
+let bulkPlace = PLACES[0];
+let bulkCategory = "전공";
+let bulkSourceKey = "";
+let bulkBusy = false;
+let bulkCoverToken = 0;
+let bulkMsg = "";
+const bulkCoursesKey = () => JSON.stringify(sellScanCourses.map((c) => [c.course, c.bookTitle || "", c.publisher || ""]));
+function clearBulk() {
+  bulkItems = []; bulkStage = "edit"; bulkMsg = ""; bulkCoverToken += 1;
+  const box = document.getElementById("bulkBox");
+  if (box) box.innerHTML = "";
+}
+function bulkMedian(nums) {
+  if (!nums.length) return 0;
+  const s = [...nums].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+function bulkRecommendedPrice(item) {
+  if (!item.listPrice) return 0;
+  return roundPrice(item.listPrice * calcSuggestedRatio(item.grade, item.conditions).ratio / 100);
+}
+function applyBulkAutoPrice(item) {
+  if (!item.priceAuto || item.done) return;
+  const rec = bulkRecommendedPrice(item);
+  if (rec) { item.price = rec; item.priceSource = "추천"; return; }
+  const med = bulkMedian(item.marketPrices);
+  if (med) { item.price = roundPrice(med); item.priceSource = "시세"; }
+}
+function openBulk() {
+  if (!sellScanCourses.length) return;
+  if (bulkItems.length && bulkSourceKey === bulkCoursesKey()) {
+    document.getElementById("bulkBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  bulkSourceKey = bulkCoursesKey();
+  bulkStage = "edit"; bulkMsg = "";
+  bulkPlace = sellChoice.place || PLACES[0];
+  bulkCategory = sellChoice.category || "전공";
+  bulkItems = sellScanCourses.map((c) => {
+    const title = c.bookTitle || knownBooksFor(c)[0] || "";
+    const item = {
+      course: c.course, title, publisher: c.publisher || "", author: c.author || "",
+      grade: "상", conditions: [], price: "", priceAuto: true, priceSource: "",
+      listPrice: null, coverUrl: "", coverTitle: "", coverState: title ? "idle" : "none",
+      checked: Boolean(title), done: false, error: "",
+      demandCount: sellScanDemand(c).length,
+      marketPrices: sellScanMarket(c).map((l) => Number(l.price) || 0).filter(Boolean),
+    };
+    applyBulkAutoPrice(item);
+    return item;
+  });
+  renderBulk();
+  document.getElementById("bulkBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  matchBulkCovers();
+}
+function bulkCoverScore(cand, item) {
+  const nt = normName(item.title), ct = normName(cand.title);
+  if (!nt || !ct) return 0;
+  let score = 0;
+  if (ct === nt) score = 4;
+  else if (ct.includes(nt) || nt.includes(ct)) score = 3;
+  else {
+    const words = String(item.title).split(/\s+/).map(normName).filter((w) => w.length >= 2);
+    score = Math.min(2, words.filter((w) => ct.includes(w)).length);
+  }
+  if (item.publisher && normName(cand.publisher).includes(normName(item.publisher))) score += 2;
+  return score;
+}
+async function matchOneBulkCover(item) {
+  if (!item.title.trim()) { item.coverState = "none"; return; }
+  item.coverState = "loading";
+  try {
+    const queries = item.publisher ? [`${item.title} ${item.publisher}`, item.title] : [item.title];
+    let best = null, bestScore = 0;
+    for (const q of queries) {
+      const cands = await searchKakaoBooks(q);
+      for (const cand of cands) {
+        const s = bulkCoverScore(cand, item);
+        if (s > bestScore) { best = cand; bestScore = s; }
+      }
+      if (bestScore >= 4) break;
+    }
+    if (best && bestScore >= 3) {
+      item.coverUrl = best.url; item.coverTitle = best.title; item.coverState = "found";
+      if (!item.publisher && best.publisher) item.publisher = best.publisher;
+      if (best.listPrice) item.listPrice = best.listPrice;
+      applyBulkAutoPrice(item);
+    } else {
+      item.coverUrl = ""; item.coverTitle = ""; item.coverState = "none";
+    }
+  } catch (_) {
+    item.coverUrl = ""; item.coverTitle = ""; item.coverState = "none";
+  }
+}
+async function matchBulkCovers() {
+  const token = ++bulkCoverToken;
+  for (let i = 0; i < bulkItems.length; i += 1) {
+    if (token !== bulkCoverToken) return;
+    const item = bulkItems[i];
+    if (item.done || !item.title.trim()) continue;
+    patchBulkRow(i);
+    await matchOneBulkCover(item);
+    if (token !== bulkCoverToken) return;
+    patchBulkRow(i);
+    updateBulkCoverProgress();
+  }
+  updateBulkCoverProgress();
+}
+function bulkCoverStatusText(item) {
+  if (item.done) return "등록 완료";
+  if (item.coverState === "loading") return "카카오 책 검색으로 표지 찾는 중…";
+  if (item.coverState === "found") return `표지 자동 매칭: ${item.coverTitle}`;
+  if (!item.title.trim()) return "책 제목을 적으면 표지를 자동으로 찾아요";
+  return "표지를 못 찾았어요 — 글자 표지로 올라가요";
+}
+function bulkPriceHint(item) {
+  const rec = bulkRecommendedPrice(item);
+  if (item.listPrice && rec) {
+    const ratio = calcSuggestedRatio(item.grade, item.conditions).ratio;
+    return `정가 ${won(item.listPrice)} · ${item.grade} 등급 ${ratio}% 추천 ${won(rec)}${item.priceAuto ? " · 추천가 적용 중" : " · 직접 입력한 가격"}`;
+  }
+  if (item.marketPrices.length) {
+    return `장터 시세 ${won(Math.min(...item.marketPrices))}~${won(Math.max(...item.marketPrices))} 참고${item.priceAuto ? " · 시세 중간값 적용 중" : " · 직접 입력한 가격"}`;
+  }
+  return "정가를 모르니 가격을 직접 적어주세요";
+}
+function bulkThumbHTML(item) {
+  /* 자동 매칭된 표지가 있을 때만 이미지를 보여준다. 예시 표지(SEED_COVERS)를 끌어오면
+     매칭된 것처럼 보여 확인 단계에서 오해를 부르므로, 없으면 순수 CSS 표지로 둔다. */
+  const title = item.title || "책 제목 미입력";
+  return `<div class="cover cover-tone-${coverTone(title + item.course)}" aria-hidden="true">
+      ${item.coverUrl ? `<img class="cover-img" src="${esc(item.coverUrl)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}
+      <span class="cover-pub">${esc(item.course || "")}</span>
+      <span class="cover-title">${esc(title)}</span>
+      <span class="cover-foot"><span>배재북장</span><span class="cover-seal">중고</span></span>
+    </div>`;
+}
+function bulkRowHTML(item, i) {
+  const grades = ["최상", "상", "중", "하"].map((g) =>
+    `<button class="bulk-grade ${item.grade === g ? "active" : ""}" type="button" data-bulk-grade="${i}" data-grade="${g}" aria-pressed="${item.grade === g}" ${item.done ? "disabled" : ""}>${g}</button>`).join("");
+  const conds = CONDITIONS.map((c) => {
+    const d = CONDITION_DELTA[c] || 0;
+    return `<label class="check-pill bulk-cond"><input type="checkbox" data-bulk-cond="${i}" value="${esc(c)}" ${item.conditions.includes(c) ? "checked" : ""} ${item.done ? "disabled" : ""} /><span>${esc(c)}${d ? ` <em class="cond-delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d}%</em>` : ""}</span></label>`;
+  }).join("");
+  const meta = [
+    item.demandCount ? `🔥 찾는 사람 ${item.demandCount}명` : "아직 찾는 사람 없음",
+    item.marketPrices.length ? `시세 ${won(Math.min(...item.marketPrices))}~${won(Math.max(...item.marketPrices))}` : "장터 매물 없음",
+  ].join(" · ");
+  return `<article class="bulk-row ${item.checked ? "" : "off"} ${item.done ? "done" : ""}" data-bulk-row="${i}">
+    <div class="bulk-row-top">
+      <label class="bulk-check"><input type="checkbox" data-bulk-check="${i}" ${item.checked ? "checked" : ""} ${item.done ? "disabled" : ""} /><span>${item.done ? "등록됨" : "등록"}</span></label>
+      <div class="bulk-thumb" data-bulk-thumb>${bulkThumbHTML(item)}</div>
+      <div class="bulk-fields">
+        <label class="bulk-field">강의명<input type="text" data-bulk-field="course" data-bulk-idx="${i}" value="${esc(item.course)}" autocomplete="off" ${item.done ? "disabled" : ""} /></label>
+        <label class="bulk-field">책 제목<input type="text" data-bulk-field="title" data-bulk-idx="${i}" value="${esc(item.title)}" placeholder="실제 책 제목 (강의명과 다를 수 있어요)" autocomplete="off" ${item.done ? "disabled" : ""} /></label>
+        <p class="bulk-warn" data-bulk-title-warn ${item.title.trim() ? "hidden" : ""}>책 제목을 적어야 등록할 수 있어요. 강의명을 그대로 복사하지 마세요.</p>
+        <p class="bulk-meta">${esc(meta)}</p>
+      </div>
+    </div>
+    <div class="bulk-row-controls">
+      <div class="bulk-grades" role="group" aria-label="${esc(item.course)} 상태 등급">${grades}</div>
+      <label class="bulk-price">가격(원)<input type="number" inputmode="numeric" min="0" step="500" data-bulk-field="price" data-bulk-idx="${i}" value="${item.price === "" ? "" : esc(item.price)}" placeholder="직접 입력" ${item.done ? "disabled" : ""} /></label>
+    </div>
+    <p class="bulk-hint" data-bulk-price-hint>${esc(bulkPriceHint(item))}</p>
+    <p class="bulk-cover-status" data-bulk-cover-status>${esc(bulkCoverStatusText(item))}${item.title.trim() && item.coverState !== "loading" && !item.done ? ` <button class="text-btn" type="button" data-bulk-cover-retry="${i}">표지 다시 찾기</button>` : ""}</p>
+    <details class="bulk-conds"><summary>상태 항목 고르기 <small class="optional">선택 · 추천가에 반영</small></summary><div class="check-grid">${conds}</div></details>
+    ${item.error ? `<p class="bulk-error">등록 실패: ${esc(item.error)} — 다시 시도할 수 있어요</p>` : ""}
+  </article>`;
+}
+function bulkCheckedItems() { return bulkItems.filter((it) => it.checked && !it.done); }
+function renderBulk() {
+  const box = document.getElementById("bulkBox");
+  if (!box) return;
+  if (!bulkItems.length) { box.innerHTML = ""; return; }
+  if (bulkStage === "confirm") { renderBulkConfirm(box); return; }
+  if (bulkStage === "done") {
+    const n = bulkItems.filter((it) => it.done).length;
+    box.innerHTML = `<section class="bulk-panel" aria-label="일괄 등록 완료">
+      <h3>한 번에 등록 완료 🎉</h3>
+      <p class="bulk-lead">${n}권을 올렸어요. 장터에서 내 매물을 확인해보세요.</p>
+      <button class="primary-btn full" type="button" data-bulk-go-market>장터에서 보기</button>
+    </section>`;
+    return;
+  }
+  const placeOpts = PLACES.map((p) => `<option ${p === bulkPlace ? "selected" : ""}>${esc(p)}</option>`).join("");
+  box.innerHTML = `<section class="bulk-panel" aria-label="한 번에 등록하기">
+    <h3>한 번에 등록하기</h3>
+    <p class="bulk-lead">팔 책만 체크하고, 과목마다 상태와 가격만 정해주세요. 표지와 추천 가격은 자동으로 채워져요. 제목이 비었거나 틀린 책은 체크를 풀거나 고쳐주세요.</p>
+    <div class="bulk-common">
+      <label class="bulk-field">분류<select data-bulk-category>
+        <option ${bulkCategory === "전공" ? "selected" : ""}>전공</option>
+        <option ${bulkCategory === "교양" ? "selected" : ""}>교양</option></select></label>
+      <label class="bulk-field">희망 지정 장소<select data-bulk-place>${placeOpts}</select></label>
+    </div>
+    <div class="bulk-tools">
+      <span data-bulk-count></span>
+      <button class="text-btn" type="button" data-bulk-select="all">모두 체크</button>
+      <button class="text-btn" type="button" data-bulk-select="none">모두 해제</button>
+    </div>
+    <p class="bulk-cover-progress" data-bulk-cover-progress aria-live="polite"></p>
+    ${bulkMsg ? `<div class="notice warn bulk-msg">${bulkMsg}</div>` : ""}
+    <div class="bulk-rows">${bulkItems.map(bulkRowHTML).join("")}</div>
+    <button class="primary-btn full" type="button" data-bulk-confirm></button>
+    <p class="bulk-note">누르면 바로 올라가지 않아요. 등록 전 확인 화면에서 한 번 더 보여줘요.</p>
+  </section>`;
+  updateBulkFooter();
+  updateBulkCoverProgress();
+}
+function updateBulkFooter() {
+  const box = document.getElementById("bulkBox");
+  if (!box) return;
+  const n = bulkCheckedItems().length;
+  const count = box.querySelector("[data-bulk-count]");
+  if (count) count.textContent = `등록할 책 ${n}권 / 전체 ${bulkItems.length}권`;
+  const btn = box.querySelector("[data-bulk-confirm]");
+  if (btn) { btn.textContent = `등록 전 확인하기 (${n}권)`; btn.disabled = n === 0 || bulkBusy; }
+}
+function updateBulkCoverProgress() {
+  const el = document.querySelector("[data-bulk-cover-progress]");
+  if (!el) return;
+  const loading = bulkItems.filter((it) => it.coverState === "loading").length;
+  const found = bulkItems.filter((it) => it.coverState === "found").length;
+  el.textContent = loading ? "표지를 자동으로 찾는 중이에요…" : found ? `표지 ${found}권을 자동으로 찾았어요` : "";
+}
+function patchBulkRow(i) {
+  const item = bulkItems[i];
+  const row = document.querySelector(`[data-bulk-row="${i}"]`);
+  if (!item || !row) return;
+  row.classList.toggle("off", !item.checked);
+  row.classList.toggle("done", item.done);
+  const thumb = row.querySelector("[data-bulk-thumb]");
+  if (thumb) thumb.innerHTML = bulkThumbHTML(item);
+  const status = row.querySelector("[data-bulk-cover-status]");
+  if (status) status.innerHTML = `${esc(bulkCoverStatusText(item))}${item.title.trim() && item.coverState !== "loading" && !item.done ? ` <button class="text-btn" type="button" data-bulk-cover-retry="${i}">표지 다시 찾기</button>` : ""}`;
+  const hint = row.querySelector("[data-bulk-price-hint]");
+  if (hint) hint.textContent = bulkPriceHint(item);
+  const priceInput = row.querySelector('[data-bulk-field="price"]');
+  if (priceInput && document.activeElement !== priceInput) priceInput.value = item.price === "" ? "" : item.price;
+  const warn = row.querySelector("[data-bulk-title-warn]");
+  if (warn) warn.hidden = Boolean(item.title.trim());
+  row.querySelectorAll("[data-bulk-grade]").forEach((b) => {
+    const on = b.dataset.grade === item.grade;
+    b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  });
+  updateBulkFooter();
+}
+function bulkValidate() {
+  const items = bulkCheckedItems();
+  const errors = [];
+  if (!items.length) errors.push("등록할 책을 하나 이상 체크해주세요.");
+  const seen = new Map();
+  for (const it of items) {
+    if (!it.course.trim()) errors.push("강의명이 빈 책이 있어요.");
+    if (!it.title.trim()) errors.push(`「${it.course}」 책 제목이 비었어요. 실제 책 제목을 적거나 체크를 풀어주세요.`);
+    if (!(Number(it.price) > 0)) errors.push(`「${it.title || it.course}」 가격을 적어주세요.`);
+    const key = normName(it.course) + "|" + normName(it.title);
+    if (it.title.trim() && seen.has(key)) errors.push(`「${it.title}」이(가) 두 번 체크돼 있어요. 하나만 남겨주세요.`);
+    seen.set(key, it);
+  }
+  return { items, errors: [...new Set(errors)] };
+}
+function bulkWarnings(item) {
+  const warns = [];
+  if (!item.coverUrl) warns.push("표지를 못 찾아 글자 표지로 올라가요");
+  if (item.listPrice && Number(item.price) > item.listPrice) warns.push(`정가(${won(item.listPrice)})보다 비싸요`);
+  if (normName(item.title) === normName(item.course)) warns.push("책 제목이 강의명과 같아요 — 실제 제목이 맞는지 확인해주세요");
+  const dup = listings.some((l) => l.seller_id === actor.id && l.status === "available"
+    && normName(l.course) === normName(item.course) && normName(l.title) === normName(item.title));
+  if (dup) warns.push("이미 같은 책 매물이 올라가 있어요");
+  return warns;
+}
+function renderBulkConfirm(box) {
+  const items = bulkCheckedItems();
+  const total = items.reduce((s, it) => s + (Number(it.price) || 0), 0);
+  box.innerHTML = `<section class="bulk-panel" aria-label="등록 전 확인">
+    <h3>등록 전 확인 — ${items.length}권</h3>
+    <p class="bulk-lead">아래 책이 실제로 가진 책과 같은지, 제목·상태·가격이 맞는지 확인해주세요. 틀린 책은 돌아가서 체크를 풀어주세요.</p>
+    <div class="bulk-confirm-rows">${items.map((it) => {
+      const warns = bulkWarnings(it);
+      return `<div class="bulk-confirm-row">
+        <div class="bulk-thumb">${bulkThumbHTML(it)}</div>
+        <div class="bulk-confirm-main">
+          <strong>${esc(it.title)}</strong>
+          <span>${esc(it.course)} · ${esc(bulkCategory)} · 상태 ${esc(it.grade)}${it.conditions.length ? " · " + esc(it.conditions.join(", ")) : ""}</span>
+          <span>${won(it.price)}${it.listPrice ? ` (정가 ${won(it.listPrice)})` : ""} · ${esc(bulkPlace)}</span>
+          ${warns.map((w) => `<span class="bulk-warn">⚠ ${esc(w)}</span>`).join("")}
+        </div>
+      </div>`;
+    }).join("")}</div>
+    <p class="bulk-total">합계 ${won(total)} · ${items.length}권</p>
+    <label class="bulk-agree"><input type="checkbox" data-bulk-agree /> 위 내용이 실제 가진 책과 같아요</label>
+    <div class="bulk-confirm-btns">
+      <button class="secondary-btn" type="button" data-bulk-back>돌아가서 고치기</button>
+      <button class="primary-btn" type="button" data-bulk-register disabled>이대로 ${items.length}권 등록하기</button>
+    </div>
+  </section>`;
+}
+async function registerBulk(btn) {
+  if (bulkBusy) return;
+  const { items, errors } = bulkValidate();
+  if (errors.length) { bulkStage = "edit"; bulkMsg = errors.map(esc).join("<br />"); renderBulk(); return; }
+  if (!requireOnboarded("책 팔기")) return;
+  bulkBusy = true;
+  if (btn) setBusy(btn, true, "등록 중…");
+  let ok = 0;
+  for (const item of items) {
+    const fields = {
+      category: bulkCategory, course: item.course.trim(), title: item.title.trim(),
+      edition: "", grade: item.grade, conditions: [...item.conditions], description: "",
+      price: Number(item.price) || 0, list_price: item.listPrice || null,
+      place: bulkPlace, seller_id: actor.id, seller_nickname: actor.nickname,
+      seller_dept: actor.dept, seller_grade: actor.gradeYear,
+      publisher: item.publisher.trim(), cover_url: item.coverUrl || null,
+    };
+    try {
+      let row;
+      try { row = await dbInsert("listings", { ...fields, seller_rating: null, status: "available" }); }
+      catch (err) {
+        if (!/publisher/.test(String((err && err.message) || err))) throw err;
+        const { publisher, ...rest } = fields;
+        row = await dbInsert("listings", { ...rest, seller_rating: null, status: "available" });
+      }
+      if (useSupabase && row) listings.unshift(row);
+      item.done = true; item.checked = false; item.error = ""; ok += 1;
+    } catch (err) {
+      console.error(err);
+      item.error = "잠시 뒤 다시 시도해주세요";
+    }
+  }
+  bulkBusy = false;
+  const failed = bulkItems.filter((it) => !it.done && it.error);
+  if (!failed.length && ok) {
+    bulkStage = "done";
+    toast(`${ok}권을 한 번에 올렸어요`);
+  } else {
+    bulkStage = "edit";
+    bulkMsg = ok
+      ? `${ok}권은 등록됐고, ${failed.length}권은 실패했어요. 실패한 책만 다시 시도할 수 있어요.`
+      : "등록에 실패했어요. 잠시 뒤 다시 시도해주세요.";
+    toast(bulkMsg);
+  }
+  renderBulk();
+  document.getElementById("bulkBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  await refresh(true);
+  renderBulk(); // refresh의 재렌더 뒤에도 일괄 등록 상태 유지
+}
+function initBulk() {
+  const box = document.getElementById("bulkBox");
+  if (!box) return;
+  box.addEventListener("click", async (e) => {
+    const gradeBtn = e.target.closest("[data-bulk-grade]");
+    if (gradeBtn) {
+      const i = Number(gradeBtn.dataset.bulkGrade);
+      bulkItems[i].grade = gradeBtn.dataset.grade;
+      applyBulkAutoPrice(bulkItems[i]);
+      patchBulkRow(i);
+      return;
+    }
+    const retry = e.target.closest("[data-bulk-cover-retry]");
+    if (retry) {
+      const i = Number(retry.dataset.bulkCoverRetry);
+      bulkItems[i].coverState = "loading"; patchBulkRow(i);
+      await matchOneBulkCover(bulkItems[i]);
+      patchBulkRow(i); updateBulkCoverProgress();
+      return;
+    }
+    const sel = e.target.closest("[data-bulk-select]");
+    if (sel) {
+      bulkItems.forEach((it) => { if (!it.done) it.checked = sel.dataset.bulkSelect === "all" && Boolean(it.title.trim()); });
+      renderBulk();
+      return;
+    }
+    if (e.target.closest("[data-bulk-confirm]")) {
+      const { errors } = bulkValidate();
+      if (errors.length) {
+        bulkMsg = errors.map(esc).join("<br />");
+        renderBulk();
+        box.scrollIntoView({ behavior: "smooth", block: "start" });
+        toast("확인할 내용이 있어요");
+        return;
+      }
+      bulkMsg = ""; bulkStage = "confirm"; renderBulk();
+      box.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (e.target.closest("[data-bulk-back]")) { bulkStage = "edit"; renderBulk(); return; }
+    if (e.target.closest("[data-bulk-go-market]")) { switchTab("market"); return; }
+    const reg = e.target.closest("[data-bulk-register]");
+    if (reg) registerBulk(reg);
+  });
+  box.addEventListener("input", (e) => {
+    const field = e.target.closest("[data-bulk-field]");
+    if (!field) return;
+    const i = Number(field.dataset.bulkIdx);
+    const item = bulkItems[i];
+    if (!item) return;
+    if (field.dataset.bulkField === "price") {
+      item.price = field.value === "" ? "" : Number(field.value);
+      item.priceAuto = false; item.priceSource = "직접";
+      const hint = box.querySelector(`[data-bulk-row="${i}"] [data-bulk-price-hint]`);
+      if (hint) hint.textContent = bulkPriceHint(item);
+    } else {
+      item[field.dataset.bulkField] = field.value;
+      if (field.dataset.bulkField === "title") {
+        const warn = box.querySelector(`[data-bulk-row="${i}"] [data-bulk-title-warn]`);
+        if (warn) warn.hidden = Boolean(item.title.trim());
+      }
+    }
+  });
+  box.addEventListener("change", async (e) => {
+    const check = e.target.closest("[data-bulk-check]");
+    if (check) {
+      const i = Number(check.dataset.bulkCheck);
+      bulkItems[i].checked = check.checked;
+      patchBulkRow(i);
+      return;
+    }
+    const cond = e.target.closest("[data-bulk-cond]");
+    if (cond) {
+      const i = Number(cond.dataset.bulkCond);
+      const item = bulkItems[i];
+      item.conditions = cond.checked
+        ? [...new Set([...item.conditions, cond.value])]
+        : item.conditions.filter((c) => c !== cond.value);
+      applyBulkAutoPrice(item);
+      patchBulkRow(i);
+      return;
+    }
+    if (e.target.closest("[data-bulk-place]")) { bulkPlace = e.target.value; return; }
+    if (e.target.closest("[data-bulk-category]")) { bulkCategory = e.target.value; return; }
+    if (e.target.closest("[data-bulk-agree]")) {
+      const reg = box.querySelector("[data-bulk-register]");
+      if (reg) reg.disabled = !e.target.checked || bulkBusy;
+      return;
+    }
+    const field = e.target.closest('[data-bulk-field="title"]');
+    if (field) {
+      const i = Number(field.dataset.bulkIdx);
+      const item = bulkItems[i];
+      if (item && item.title.trim() && item.coverState !== "found" && item.coverState !== "loading") {
+        item.coverState = "loading"; patchBulkRow(i);
+        await matchOneBulkCover(item);
+        patchBulkRow(i); updateBulkCoverProgress();
+      }
     }
   });
 }
@@ -1858,10 +2322,10 @@ function bindChoiceRow(containerId, key, onChange) {
 let priceAuto = true;      // 판매 가격칸이 추천가를 자동으로 따라가는 중인지
 let priceOffset = 0;       // -10(빠르게 팔기) / 0(적정) / +10(천천히 팔기)
 let shownSuggestPrice = 0; // 숫자 전환 애니메이션용 직전 표시값
-function calcSuggestedRatio() {
-  const grade = sellChoice.grade || "상";
+function calcSuggestedRatio(gradeArg, conditionsArg) {
+  const grade = gradeArg || sellChoice.grade || "상";
   const base = GRADE_RATIO[grade] ?? 60;
-  const checked = $$("#conditionChecks input:checked").map((c) => c.value);
+  const checked = conditionsArg || $$("#conditionChecks input:checked").map((c) => c.value);
   const parts = [`${grade} 등급 ${base}%`];
   let ratio = base;
   for (const c of CONDITIONS) {
@@ -1962,6 +2426,20 @@ function updateSellProgress() {
   else if (price) preview.textContent = `${won(price)}에 올려요`;
   else preview.textContent = "";
 }
+/* 판매 폼: 필수(강의명·책제목·상태·가격)만 먼저 보이고 나머지는 접어 둔다 */
+function setSellMore(open) {
+  const box = document.getElementById("sellMore");
+  const btn = document.getElementById("sellMoreToggle");
+  if (!box || !btn) return;
+  box.classList.toggle("hidden", !open);
+  btn.classList.toggle("open", open);
+  btn.setAttribute("aria-expanded", String(open));
+}
+function initSellMore() {
+  const btn = document.getElementById("sellMoreToggle");
+  if (!btn) return;
+  btn.addEventListener("click", () => setSellMore(document.getElementById("sellMore").classList.contains("hidden")));
+}
 function initEvents() {
   $$(".nav-btn, .dnav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   $("#brandHome").addEventListener("click", (e) => { e.preventDefault(); switchTab("market"); });
@@ -2010,6 +2488,8 @@ function initEvents() {
   $("#newWantBtn").addEventListener("click", () => openWantForm());
   initScan();
   initSellScan();
+  initBulk();
+  initSellMore();
 
   document.addEventListener("click", (e) => {
     const fav = e.target.closest("[data-fav]");
@@ -2059,6 +2539,11 @@ function initEvents() {
       document.getElementById("sellScanCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
+    if (e.target.closest("[data-go-scan]")) {
+      switchTab("market");
+      document.getElementById("scanCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (e.target.closest("[data-go-sell]")) return switchTab("sell");
     if (e.target.closest("[data-want-from-search]")) return openWantForm({ course: query, title: query });
     const wantSell = e.target.closest("[data-want-sell]");
@@ -2103,6 +2588,7 @@ function initEvents() {
   });
   $("#priceSuggest").addEventListener("click", (e) => {
     if (e.target.closest("[data-ps-cover]")) {
+      setSellMore(true);
       $("#coverSearchBtn").scrollIntoView({ behavior: "smooth", block: "center" });
       onCoverSearch();
       return;
@@ -2169,6 +2655,7 @@ function initEvents() {
       }
       sellForm.reset();
       clearCover();
+      setSellMore(false);
       priceAuto = true; priceOffset = 0; shownSuggestPrice = 0;
       updateSellProgress(); updatePriceSuggest();
       switchTab("market"); await refresh(true);

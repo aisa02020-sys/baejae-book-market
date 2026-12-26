@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;800;900&display=swap" />
-  <link rel="stylesheet" href="./styles.css?v=20261224b" />
+  <link rel="stylesheet" href="./styles.css?v=20261226a" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js?v=20261224b"></script>
 </head>
@@ -75,7 +75,7 @@
       <section class="hero" id="hero" aria-label="오늘의 추천 매물">
         <div class="pick">
           <div class="pick-k">오늘의 추천</div>
-          <h2>개강 첫 주, 가장 먼저<br />사라지는 책들</h2>
+          <h2>개강 첫 주, 가장 먼저<br /> 사라지는 책들</h2>
           <p>상태가 좋고 정가보다 많이 저렴한 매물을 골랐어요. 만나지 않고 지정 장소에 두고 가는 거래예요.</p>
           <div id="pickList" class="pick-list"></div>
           <div class="pick-meta">
@@ -83,32 +83,10 @@
             <span>플랫폼은 돈을 보관하지 않아요</span>
             <button class="pick-btn" id="howBtn" type="button">거래 방식 보기</button>
             <button class="pick-btn" data-go-sell type="button">내 책 팔기</button>
+            <button class="pick-btn" data-go-scan type="button">AI 사진으로 찾기</button>
           </div>
         </div>
       </section>
-      <section id="interestBar" class="interest-bar" aria-label="관심 학과와 강의 설정"></section>
-
-      <!-- 강의계획서 사진으로 책 찾기 (AI) -->
-      <section id="scanCard" class="scan-card" aria-label="강의계획서 사진으로 책 찾기">
-        <div class="scan-head">
-          <span class="ps-badge">AI</span>
-          <div>
-            <h2>강의계획서 사진으로 한 번에 찾기</h2>
-            <p>강의계획서를 캡처해서 올리면 AI가 과목과 교재명을 함께 읽어요. 강의명과 책 제목이 달라도 그 교재로 장터에서 찾아줘요.</p>
-          </div>
-        </div>
-        <input id="scanFile" type="file" accept="image/*" class="hidden" aria-label="강의계획서 사진 고르기" />
-        <button id="scanBtn" class="primary-btn full" type="button">사진 올려서 내 과목 책 찾기</button>
-        <div id="scanPreviewWrap" class="scan-preview-wrap hidden">
-          <img id="scanPreview" alt="올린 강의계획서 사진" />
-          <button id="scanResetBtn" class="text-btn" type="button">다른 사진 올리기</button>
-        </div>
-        <p id="scanStatus" class="scan-status" aria-live="polite"></p>
-        <div id="scanCourses"></div>
-        <div id="scanResults"></div>
-        <button class="text-btn scan-sell-link" data-go-sell-scan type="button">팔 책이 있으면 시간표 사진으로 한 번에 팔기 →</button>
-      </section>
-
       <!-- 장터 -->
       <section id="view-market" class="view active" aria-label="장터">
         <div class="toolbar">
@@ -139,6 +117,29 @@
           <p>종강한 책부터 첫 매물로 올려보세요. 같은 강의를 듣는 후배가 바로 찾을 수 있어요.</p>
           <button class="primary-btn" data-go-sell type="button">책 팔기</button>
         </div>
+
+        <section id="interestBar" class="interest-bar" aria-label="관심 학과와 강의 설정"></section>
+
+        <!-- 강의계획서 사진으로 책 찾기 (AI) -->
+        <section id="scanCard" class="scan-card" aria-label="강의계획서 사진으로 책 찾기">
+          <div class="scan-head">
+            <span class="ps-badge">AI</span>
+            <div>
+              <h2>강의계획서 사진으로 한 번에 찾기</h2>
+              <p>강의계획서를 캡처해서 올리면 AI가 과목과 교재명을 함께 읽어요. 강의명과 책 제목이 달라도 그 교재로 장터에서 찾아줘요.</p>
+            </div>
+          </div>
+          <input id="scanFile" type="file" accept="image/*" class="hidden" aria-label="강의계획서 사진 고르기" />
+          <button id="scanBtn" class="primary-btn full" type="button">사진 올려서 내 과목 책 찾기</button>
+          <div id="scanPreviewWrap" class="scan-preview-wrap hidden">
+            <img id="scanPreview" alt="올린 강의계획서 사진" />
+            <button id="scanResetBtn" class="text-btn" type="button">다른 사진 올리기</button>
+          </div>
+          <p id="scanStatus" class="scan-status" aria-live="polite"></p>
+          <div id="scanCourses"></div>
+          <div id="scanResults"></div>
+          <button class="text-btn scan-sell-link" data-go-sell-scan type="button">팔 책이 있으면 시간표 사진으로 한 번에 팔기 →</button>
+        </section>
 
         <div class="notice-block">
           <div class="notice-mark" aria-hidden="true">§</div>
@@ -201,17 +202,12 @@
           <p id="sellScanStatus" class="scan-status" aria-live="polite"></p>
           <div id="sellScanCourses"></div>
           <div id="sellScanResults"></div>
+          <div id="bulkBox"></div>
         </section>
         <form id="sellForm" class="form-card" novalidate>
-          <fieldset class="form-section">
-            <legend><span class="step-num">1</span> 어떤 책인지 적어주세요</legend>
-            <div class="field">
-              <span class="field-label" id="catLabel">분류</span>
-              <div class="choice-row" role="radiogroup" aria-labelledby="catLabel" id="categoryChoices">
-                <button class="choice active" data-value="전공" type="button" role="radio" aria-checked="true">전공</button>
-                <button class="choice" data-value="교양" type="button" role="radio" aria-checked="false">교양</button>
-              </div>
-            </div>
+          <!-- 필수만 먼저: 강의명·책 제목·상태·가격. 나머지는 아래 '자세히 적기'에 접어 둔다 -->
+          <fieldset class="form-section sell-essential">
+            <legend><span class="step-num">1</span> 꼭 필요한 것만 적어주세요</legend>
             <label class="field">강의명 <em class="req">필수</em>
               <input name="course" required placeholder="예: 식품유통론" autocomplete="off" />
               <small class="field-hint">후배들이 강의명으로 검색해요. 수업 이름 그대로 적어주세요.</small>
@@ -219,38 +215,8 @@
             <label class="field">책 제목 <em class="req">필수</em>
               <input name="title" required placeholder="예: 농식품유통론 (강의명과 다를 수 있어요)" autocomplete="off" />
             </label>
-            <label class="field">출판사 <small class="optional">선택</small>
-              <input name="publisher" placeholder="예: 교문사 (알면 표지를 더 정확히 찾아요)" autocomplete="off" />
-            </label>
             <div class="field">
-              <span class="field-label">책 표지 <small class="optional">선택</small></span>
-              <button class="secondary-btn cover-find-btn" id="coverSearchBtn" type="button">표지 자동으로 찾기</button>
-              <small class="field-hint">책 제목(과 출판사)을 적고 누르면 표지 후보를 보여줘요. 내 책과 같은 표지를 골라주세요. 못 찾으면 아래 실물 사진을 올려도 돼요.</small>
-              <p class="cover-status" id="coverStatus" aria-live="polite"></p>
-              <div class="cover-candidates" id="coverCandidates" role="radiogroup" aria-label="표지 후보"></div>
-              <div class="cover-selected hidden" id="coverSelected">
-                <img id="coverSelectedImg" alt="고른 책 표지" />
-                <div>
-                  <strong id="coverSelectedTitle"></strong>
-                  <span class="meta-line" id="coverSelectedMeta"></span>
-                  <button class="text-btn" id="coverClearBtn" type="button">표지 지우기</button>
-                </div>
-              </div>
-            </div>
-            <label class="field">판수 <small class="optional">선택</small>
-              <input name="edition" placeholder="예: 3판 / 2024년판 (모르면 비워두세요)" autocomplete="off" />
-              <small class="field-hint">알면 적어주세요. 판수가 다르면 페이지·과제가 다를 수 있어요. 모르면 비워둬도 돼요.</small>
-            </label>
-            <label class="field">책 실물 사진 <small class="optional">선택이지만 권장</small>
-              <input name="photo" type="file" accept="image/*" />
-              <small class="field-hint">책 실물을 직접 찍어 올려주세요. 상태가 보이는 실물 사진이 있으면 구매자가 훨씬 안심해요. 큰 사진은 자동으로 줄여서 올려요.</small>
-            </label>
-          </fieldset>
-
-          <fieldset class="form-section">
-            <legend><span class="step-num">2</span> 책 상태를 골라주세요</legend>
-            <div class="field">
-              <span class="field-label" id="gradeLabel">상태 등급</span>
+              <span class="field-label" id="gradeLabel">상태 등급 <em class="req">필수</em></span>
               <div class="choice-row" role="radiogroup" aria-labelledby="gradeLabel" id="gradeChoices">
                 <button class="choice" data-value="최상" type="button" role="radio" aria-checked="false">최상<small>새 책 수준</small></button>
                 <button class="choice active" data-value="상" type="button" role="radio" aria-checked="true">상<small>깨끗한 편</small></button>
@@ -258,34 +224,82 @@
                 <button class="choice" data-value="하" type="button" role="radio" aria-checked="false">하<small>많이 닳음</small></button>
               </div>
             </div>
-            <div class="field">
-              <span class="field-label">해당하는 것 모두 탭하세요 <small class="optional">선택</small></span>
-              <div class="check-grid" id="conditionChecks"></div>
-            </div>
-            <label class="field">한 줄 설명 <small class="optional">선택</small>
-              <textarea name="description" rows="2" placeholder="예: 한두 페이지 정도 필기 있어요. 표지 모서리 살짝 찍힘."></textarea>
+            <label class="field">판매 가격(원) <em class="req">필수</em>
+              <input name="price" type="number" inputmode="numeric" min="0" step="500" required placeholder="12000" />
             </label>
+            <p class="price-preview" id="pricePreview" aria-live="polite"></p>
+            <div class="price-suggest" id="priceSuggest" aria-live="polite"></div>
           </fieldset>
 
-          <fieldset class="form-section">
-            <legend><span class="step-num">3</span> 가격과 놔둘 장소를 정해주세요</legend>
-            <div class="form-grid">
-              <label class="field">판매 가격(원) <em class="req">필수</em>
-                <input name="price" type="number" inputmode="numeric" min="0" step="500" required placeholder="12000" />
+          <button class="sell-more-toggle" id="sellMoreToggle" type="button" aria-expanded="false" aria-controls="sellMore">
+            <span>자세히 적기 <small class="optional">선택</small></span>
+            <span class="sell-more-hint">표지·정가·상태 항목·장소</span>
+            <span class="sell-more-arrow" aria-hidden="true">▾</span>
+          </button>
+
+          <div id="sellMore" class="sell-more hidden">
+            <fieldset class="form-section">
+              <legend><span class="step-num">2</span> 책 정보 자세히</legend>
+              <div class="field">
+                <span class="field-label" id="catLabel">분류</span>
+                <div class="choice-row" role="radiogroup" aria-labelledby="catLabel" id="categoryChoices">
+                  <button class="choice active" data-value="전공" type="button" role="radio" aria-checked="true">전공</button>
+                  <button class="choice" data-value="교양" type="button" role="radio" aria-checked="false">교양</button>
+                </div>
+              </div>
+              <label class="field">출판사 <small class="optional">선택</small>
+                <input name="publisher" placeholder="예: 교문사 (알면 표지를 더 정확히 찾아요)" autocomplete="off" />
               </label>
+              <div class="field">
+                <span class="field-label">책 표지 <small class="optional">선택</small></span>
+                <button class="secondary-btn cover-find-btn" id="coverSearchBtn" type="button">표지 자동으로 찾기</button>
+                <small class="field-hint">책 제목(과 출판사)을 적고 누르면 표지 후보를 보여줘요. 내 책과 같은 표지를 골라주세요. 못 찾으면 아래 실물 사진을 올려도 돼요.</small>
+                <p class="cover-status" id="coverStatus" aria-live="polite"></p>
+                <div class="cover-candidates" id="coverCandidates" role="radiogroup" aria-label="표지 후보"></div>
+                <div class="cover-selected hidden" id="coverSelected">
+                  <img id="coverSelectedImg" alt="고른 책 표지" />
+                  <div>
+                    <strong id="coverSelectedTitle"></strong>
+                    <span class="meta-line" id="coverSelectedMeta"></span>
+                    <button class="text-btn" id="coverClearBtn" type="button">표지 지우기</button>
+                  </div>
+                </div>
+              </div>
+              <label class="field">판수 <small class="optional">선택</small>
+                <input name="edition" placeholder="예: 3판 / 2024년판 (모르면 비워두세요)" autocomplete="off" />
+                <small class="field-hint">알면 적어주세요. 판수가 다르면 페이지·과제가 다를 수 있어요. 모르면 비워둬도 돼요.</small>
+              </label>
+              <label class="field">책 실물 사진 <small class="optional">선택이지만 권장</small>
+                <input name="photo" type="file" accept="image/*" />
+                <small class="field-hint">책 실물을 직접 찍어 올려주세요. 상태가 보이는 실물 사진이 있으면 구매자가 훨씬 안심해요. 큰 사진은 자동으로 줄여서 올려요.</small>
+              </label>
+            </fieldset>
+
+            <fieldset class="form-section">
+              <legend><span class="step-num">3</span> 상태 자세히</legend>
+              <div class="field">
+                <span class="field-label">해당하는 것 모두 탭하세요 <small class="optional">선택</small></span>
+                <div class="check-grid" id="conditionChecks"></div>
+                <small class="field-hint">고른 항목만큼 위 AI 가격 추천이 바로 달라져요.</small>
+              </div>
+              <label class="field">한 줄 설명 <small class="optional">선택</small>
+                <textarea name="description" rows="2" placeholder="예: 한두 페이지 정도 필기 있어요. 표지 모서리 살짝 찍힘."></textarea>
+              </label>
+            </fieldset>
+
+            <fieldset class="form-section">
+              <legend><span class="step-num">4</span> 정가와 놔둘 장소</legend>
               <label class="field">정가(원) <small class="optional">선택</small>
                 <input name="listPrice" type="number" inputmode="numeric" min="0" step="500" placeholder="28000" />
                 <small class="field-hint">적으면 상태에 맞는 추천 가격을 계산해줘요. 표지를 자동으로 찾으면 정가도 같이 채워져요.</small>
               </label>
-            </div>
-            <p class="price-preview" id="pricePreview" aria-live="polite"></p>
-            <div class="price-suggest" id="priceSuggest" aria-live="polite"></div>
-            <div class="field">
-              <span class="field-label" id="placeLabel">희망 지정 장소</span>
-              <div class="choice-row wrap" role="radiogroup" aria-labelledby="placeLabel" id="placeChoices"></div>
-              <small class="field-hint">사람이 다니고 CCTV가 있는 곳이 안전해요. 실제 장소는 거래방에서 확정해요.</small>
-            </div>
-          </fieldset>
+              <div class="field">
+                <span class="field-label" id="placeLabel">희망 지정 장소</span>
+                <div class="choice-row wrap" role="radiogroup" aria-labelledby="placeLabel" id="placeChoices"></div>
+                <small class="field-hint">사람이 다니고 CCTV가 있는 곳이 안전해요. 실제 장소는 거래방에서 확정해요.</small>
+              </div>
+            </fieldset>
+          </div>
 
           <p class="form-note">거래는 구매 신청 수락 후 거래방에서만 계좌를 안내하고, 구매자가 직접 이체하는 방식이에요. 플랫폼은 돈을 보관하지 않아요. 이체가 확인되면 지정 장소에 책을 두고 사진으로 인증해주세요.</p>
           <div class="form-submit-bar">
@@ -479,7 +493,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=20261224b"></script>
+  <script src="./app.js?v=20261226a"></script>
   <script src="./pwa.js?v=20261224b"></script>
 </body>
 </html>
