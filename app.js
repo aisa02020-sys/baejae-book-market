@@ -649,9 +649,11 @@ function openBuyForm(id) {
       if (msg) await addMessage(req.id, msg, false);
       notify("구매 신청을 보냈어요", `${l.title} · 판매자 수락 기한 24시간`, req.id);
       queueNotification(l.seller_id, "구매 신청이 도착했어요", `${l.title} · 제안가 ${won(req.offer_price)} · 수락 기한 24시간`, req.id);
+      window.BBM_PUSH?.notifyServer({ type: "request_created", requestId: req.id });
       toast("구매 신청했어요");
       await refresh(true);
       openTrade(req.id);
+      window.BBM_PUSH?.maybePrompt("buy");
     } catch (err) { console.error(err); toast("신청에 실패했어요"); setBusy(btn, false); }
   });
 }
@@ -796,7 +798,8 @@ function openTrade(id) {
     if (!body) return;
     input.value = "";
     try {
-      await addMessage(id, body, false);
+      const savedMsg = await addMessage(id, body, false);
+      window.BBM_PUSH?.notifyServer({ type: "message", messageId: savedMsg.id });
       if (!useSupabase && demoOther) {
         await dbInsert("messages", {
           request_id: id, sender_id: isBuyer ? r.seller_id : r.buyer_id,
@@ -819,7 +822,8 @@ function openTrade(id) {
     const btn = accountForm.querySelector("[type=submit]");
     setBusy(btn, true, "안내 중…");
     try {
-      await addMessage(r.id, `계좌 안내: ${bank} ${account} (${holder}) · ${won(r.offer_price)} 이체해주세요`, false);
+      const acctMsg = await addMessage(r.id, `계좌 안내: ${bank} ${account} (${holder}) · ${won(r.offer_price)} 이체해주세요`, false);
+      window.BBM_PUSH?.notifyServer({ type: "message", messageId: acctMsg.id });
       toast("거래방에 계좌를 안내했어요");
       await refresh(true); openTrade(r.id);
     } catch (err) { console.error(err); toast("계좌 안내에 실패했어요"); setBusy(btn, false); }
@@ -852,6 +856,7 @@ async function setRequestStatus(r, status, systemMsg, listingStatus) {
   notify(STATUS_LABEL[status] || "거래 상태 변경", `${r.listing_title || "책"} · ${deadlineLabel({ ...r, status }) || systemMsg || ""}`, r.id);
   queueNotification(r.buyer_id === actor.id ? r.seller_id : r.buyer_id,
     STATUS_LABEL[status] || "거래 상태 변경", systemMsg || `${r.listing_title || "책"} 거래 상태가 바뀌었어요`, r.id);
+  window.BBM_PUSH?.notifyServer({ type: "request_status", requestId: r.id });
   if (useSupabase && updated) Object.assign(r, updated); else r.status = status;
   if (listingStatus && r.listing_id) {
     await dbUpdate("listings", r.listing_id, { status: listingStatus });
@@ -929,6 +934,8 @@ function openDropForm(r) {
       if (useSupabase && updated) Object.assign(r, updated); else Object.assign(r, patch);
       await addMessage(r.id, `판매자가 이체를 확인하고 ${patch.place}에 책을 놔뒀어요 (${patch.drop_time}). 가져간 뒤 수령 완료를 눌러주세요`, true);
       notify("책을 놔뒀어요", `${patch.place} · 수령 기한 48시간`, r.id);
+      queueNotification(r.buyer_id, "책을 놔뒀어요", `${patch.place} · 수령 기한 48시간`, r.id);
+      window.BBM_PUSH?.notifyServer({ type: "request_status", requestId: r.id });
       toast("놔두기 완료");
       await refresh(true);
       openTrade(r.id);
@@ -965,6 +972,7 @@ function openWantForm(prefill) {
       if (useSupabase) wants.unshift(row);
       toast("구해요를 올렸어요");
       closeSheet(); switchTab("wants"); await refresh(true);
+      window.BBM_PUSH?.maybePrompt("want");
     } catch (err) { console.error(err); toast("등록에 실패했어요"); setBusy(btn, false); }
   });
 }
@@ -1008,6 +1016,7 @@ function openProfile() {
     <button class="primary-btn full" type="submit">저장</button>
     <p class="small-text">${useSupabase ? "친구들과 매물이 공유되고 있어요." : "연습 모드예요. 이 기기에서만 보이고 친구와는 아직 공유되지 않아요."}<br>돈은 거래방에서 안내받은 계좌로 직접 이체해요. 플랫폼은 돈을 보관하지 않아요.</p>
   </form>
+  ${window.BBM_PUSH ? window.BBM_PUSH.statusHTML() : ""}
   <div class="info-card"><h3>내 매물 관리</h3>
     ${listings.filter((l) => l.seller_id === actor.id).length
       ? listings.filter((l) => l.seller_id === actor.id).map((l) => `<div class="info-row"><span>${esc(l.title)} · ${won(l.price)} · ${l.status === "sold" ? "판매완료" : l.status === "reserved" ? "예약중" : "판매중"}</span><span class="row-btns">
@@ -1044,11 +1053,11 @@ async function syncProfile() {
   } catch (e) { console.error(e); }
 }
 function openNotifications() {
-  openSheet("알림", notifications.length
+  openSheet("알림", (window.BBM_PUSH ? window.BBM_PUSH.statusHTML() : "") + (notifications.length
     ? notifications.map((n) => `<div class="info-card ${n.read ? "" : "unread"}"><strong>${esc(n.title)}</strong>
         <p class="small-text">${esc(n.body || "")}</p><p class="meta-line">${timeLabel(n.created_at)}</p>
         ${n.request_id ? `<div class="card-actions"><button class="secondary-btn" data-open-trade="${n.request_id}" type="button">거래방 열기</button></div>` : ""}</div>`).join("")
-    : `<div class="empty"><p class="empty-title">아직 알림이 없어요</p><p>구매 신청, 수락, 계좌 안내, 놔두기 소식이 여기 모여요.</p></div>`);
+    : `<div class="empty"><p class="empty-title">아직 알림이 없어요</p><p>구매 신청, 수락, 계좌 안내, 놔두기 소식이 여기 모여요.</p></div>`));
   notifications.forEach((n) => { n.read = true; });
   saveNotifications(); renderNotifyBadge();
 }
@@ -2151,6 +2160,7 @@ async function registerBulk(btn) {
   bulkBusy = true;
   if (btn) setBusy(btn, true, "등록 중…");
   let ok = 0;
+  const createdIds = [];
   for (const item of items) {
     const fields = {
       category: bulkCategory, course: item.course.trim(), title: item.title.trim(),
@@ -2169,6 +2179,7 @@ async function registerBulk(btn) {
         row = await dbInsert("listings", { ...rest, seller_rating: null, status: "available" });
       }
       if (useSupabase && row) listings.unshift(row);
+      if (row && row.id) createdIds.push(row.id);
       item.done = true; item.checked = false; item.error = ""; ok += 1;
     } catch (err) {
       console.error(err);
@@ -2187,6 +2198,8 @@ async function registerBulk(btn) {
       : "등록에 실패했어요. 잠시 뒤 다시 시도해주세요.";
     toast(bulkMsg);
   }
+  createdIds.slice(0, 10).forEach((id) => window.BBM_PUSH?.notifyServer({ type: "want_match", listingId: id }));
+  if (ok) window.BBM_PUSH?.maybePrompt("sell");
   renderBulk();
   document.getElementById("bulkBox")?.scrollIntoView({ behavior: "smooth", block: "start" });
   await refresh(true);
@@ -2492,6 +2505,15 @@ function initEvents() {
   initSellMore();
 
   document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-push-enable]")) {
+      window.BBM_PUSH?.enable().then(() => {
+        if (!$("#overlay").classList.contains("hidden")) {
+          if ($("#sheetTitle").textContent === "알림") openNotifications();
+          else if ($("#sheetTitle").textContent === "내 정보") openProfile();
+        }
+      });
+      return;
+    }
     const fav = e.target.closest("[data-fav]");
     if (fav) {
       e.stopPropagation();
@@ -2651,7 +2673,9 @@ function initEvents() {
       } else {
         const row = await withoutPublisher((flds) => dbInsert("listings", { ...flds, seller_rating: null, status: "available" }));
         if (useSupabase) listings.unshift(row);
+        if (row && row.id) window.BBM_PUSH?.notifyServer({ type: "want_match", listingId: row.id });
         toast("매물을 올렸어요");
+        window.BBM_PUSH?.maybePrompt("sell");
       }
       sellForm.reset();
       clearCover();
@@ -2672,10 +2696,33 @@ function initEvents() {
   }
 }
 
+/* 푸시 알림을 눌러 들어온 경우 해당 거래방/매물을 바로 연다 */
+async function openFromPushUrl(url) {
+  try {
+    const params = new URL(url, location.origin).searchParams;
+    const tradeId = params.get("trade");
+    const listingId = params.get("listing");
+    if (!tradeId && !listingId) return;
+    if (tradeId && !requests.some((r) => r.id === tradeId)) await refresh(true);
+    if (tradeId) openTrade(tradeId);
+    else if (listingId) openListing(listingId);
+  } catch (e) { console.error(e); }
+}
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data && e.data.type === "bbm-open") openFromPushUrl(e.data.url);
+  });
+}
+
 (async function init() {
   initEvents();
   initOnboarding();
   renderProfileBtn();
   $("#listingList").innerHTML = `<p class="small-text" style="padding:24px 4px">매물을 불러오는 중…</p>`;
   await refresh(true);
+  if (location.search) {
+    const url = location.pathname + location.search;
+    history.replaceState(null, "", location.pathname);
+    openFromPushUrl(url);
+  }
 })();

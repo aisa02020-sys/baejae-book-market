@@ -16,4 +16,6 @@ window.APP_CONFIG = {
   // 브라우저에서 쓰는 공개 키라 여기에 넣어도 됩니다.
   kakaoRestApiKey: "9c341a1fe23b219d1608d79909e9d92c",
   // Gemini 키는 여기에 넣지 않습니다. Vercel 환경변수 GEMINI_API_KEY 로만 관리해요 (api/scan.js).
+  // 웹푸시 VAPID 공개키 (공개해도 되는 값). 비공개키는 Vercel 환경변수 VAPID_PRIVATE_KEY 에만 있어요 (api/push.js).
+  vapidPublicKey: "BNraCk8ZRaaQPWM6AWhFavMTcRdSogrQYMe0iklwuxKtJ7VwqpYmtGYepj17NCzxoPUFwOfsivKe4txq3nG4PYc",
 };

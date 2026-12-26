@@ -155,6 +155,19 @@ create table if not exists public.notifications (
   created_at timestamptz not null default now()
 );
 
+-- 웹푸시 구독 (브라우저마다 1행, actor_id는 localStorage 사용자 id)
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  actor_id text not null,
+  endpoint text not null unique,    -- 푸시 서비스 주소 (브라우저 구독마다 다름)
+  p256dh text not null,             -- 구독 공개키 (메시지 암호화용)
+  auth text not null,               -- 구독 인증 비밀 (메시지 암호화용)
+  user_agent text default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_actor_idx on public.push_subscriptions (actor_id);
+
 -- 예전 스키마에서 업그레이드하는 경우를 위한 컬럼 추가
 alter table public.profiles add column if not exists email text;
 alter table public.profiles add column if not exists phone text default '';
@@ -220,11 +233,12 @@ alter table public.favorites     enable row level security;
 alter table public.reviews       enable row level security;
 alter table public.reports       enable row level security;
 alter table public.notifications enable row level security;
+alter table public.push_subscriptions enable row level security;
 
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','listings','wants','requests','messages','favorites','reviews','reports','notifications']
+  foreach t in array array['profiles','listings','wants','requests','messages','favorites','reviews','reports','notifications','push_subscriptions']
   loop
     execute format('drop policy if exists "%s all" on public.%I', t, t);
     execute format('create policy "%s all" on public.%I for all using (true) with check (true)', t, t);

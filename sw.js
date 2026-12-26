@@ -1,6 +1,6 @@
 /* 배재북장 서비스 워커 — 앱 셸은 네트워크 우선(배포 즉시 반영), 오프라인이면 캐시 */
-const CACHE = "baejae-bookjang-v3";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js", "/pwa.js", "/manifest.webmanifest"];
+const CACHE = "baejae-bookjang-v4";
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js", "/pwa.js", "/push.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -39,5 +39,38 @@ self.addEventListener("fetch", (e) => {
       })
       .catch(() => caches.match(e.request, { ignoreSearch: true })
         .then((hit) => hit || (e.request.mode === "navigate" ? caches.match("/index.html") : Response.error())))
+  );
+});
+
+/* ---------- 웹푸시 ---------- */
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (_) {
+    data = { title: "배재북장", body: e.data ? e.data.text() : "" };
+  }
+  const title = data.title || "배재북장";
+  e.waitUntil(self.registration.showNotification(title, {
+    body: data.body || "",
+    icon: "/api/icon?size=192",
+    badge: "/api/icon?size=192",
+    tag: data.tag || "baejae-bookjang",
+    renotify: Boolean(data.tag),
+    data: { url: data.url || "/" },
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const target = (e.notification.data && e.notification.data.url) || "/";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (new URL(client.url).origin === self.location.origin && "focus" in client) {
+          client.postMessage({ type: "bbm-open", url: target });
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(target);
+    })
   );
 });

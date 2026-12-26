@@ -685,3 +685,12 @@ body.ob-open{overflow:hidden}
   .bulk-common{grid-template-columns:1fr}
   .bulk-price{flex:1 1 128px}
 }
+
+/* ---------- 웹푸시 권한 안내 카드 ---------- */
+.push-card{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));
+  width:min(440px,calc(100vw - 32px));z-index:70;display:flex;align-items:center;gap:12px;
+  background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:12px 14px;
+  box-shadow:0 12px 36px rgba(60,45,20,.22)}
+.push-card img{border-radius:9px;flex:0 0 auto}
+.push-status{margin-bottom:12px}
+.push-status .card-actions{margin-top:10px}
