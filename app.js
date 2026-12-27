@@ -490,7 +490,14 @@ function renderInterestBar() {
   el.innerHTML = `<div class="interest-head"><strong>내 관심 학과·강의</strong><span>${actor.interests.length ? "관심 매물을 먼저 보여줘요" : "고르면 관심 매물을 홈에서 먼저 보여줘요"}</span></div>
     <div class="interest-chips">${options.map((o) => `<button class="ob-chip ${actor.interests.includes(o) ? "active" : ""}" data-interest="${esc(o)}" type="button" aria-pressed="${actor.interests.includes(o)}">${esc(o)}</button>`).join("")}</div>`;
 }
-function renderAll() { renderMarket(); renderWants(); renderTrades(); renderFavorites(); renderProfileBtn(); renderPick(); renderInterestBar(); renderNotifyBadge(); renderScanResults(); renderSellScanResults(); }
+function renderQuickRow() {
+  const el = document.getElementById("quickRow");
+  if (!el) return;
+  const courses = [...new Set(listings.filter((l) => l.status === "available").map((l) => l.course).filter(Boolean))].slice(0, 6);
+  const chips = courses.length ? courses : QUICK_COURSES;
+  el.innerHTML = chips.map((c) => `<button class="quick-chip" data-quick="${esc(c)}" type="button">${esc(c)}</button>`).join("");
+}
+function renderAll() { renderQuickRow(); renderMarket(); renderWants(); renderTrades(); renderFavorites(); renderProfileBtn(); renderPick(); renderInterestBar(); renderNotifyBadge(); renderScanResults(); renderSellScanResults(); }
 
 /* ---------- 오버레이 시트 ---------- */
 let lastFocus = null;
@@ -2476,14 +2483,15 @@ function initEvents() {
     $$("#sortRow .chip[data-sort]").forEach((x) => x.classList.toggle("active", x === b));
     renderMarket();
   }));
-  $("#quickRow").innerHTML = QUICK_COURSES.map((c) =>
-    `<button class="quick-chip" data-quick="${esc(c)}" type="button">${esc(c)}</button>`).join("");
-  $$("[data-quick]").forEach((b) => b.addEventListener("click", () => {
+  renderQuickRow();
+  $("#quickRow").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-quick]");
+    if (!b) return;
     query = b.dataset.quick;
     $("#searchInput").value = query;
     $("#clearSearchBtn").classList.remove("hidden");
     switchTab("market"); renderMarket();
-  }));
+  });
   $("#searchInput").addEventListener("input", (e) => {
     query = e.target.value.trim();
     $("#clearSearchBtn").classList.toggle("hidden", !query);
