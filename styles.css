@@ -469,6 +469,8 @@ body.ob-open{overflow:hidden}
 .cover-cand span{font-size:11px;color:var(--muted);line-height:1.4;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cover-cand.active{border-color:var(--ink);box-shadow:0 0 0 1.5px var(--ink) inset;background:var(--paper2)}
+.cover-more-btn{grid-column:1/-1;min-height:44px;border:1px dashed var(--line2);background:var(--paper2);
+  border-radius:8px;padding:10px;font-size:13px;font-weight:800;color:var(--ink);cursor:pointer}
 .cover-selected{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);
   background:var(--paper2);border-radius:8px;padding:10px}
 .cover-selected img{width:56px;aspect-ratio:3/4.15;object-fit:cover;border-radius:3px 6px 6px 3px;display:block}

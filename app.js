@@ -1273,7 +1273,7 @@ function startEditListing(id) {
   const f = $("#sellForm");
   fieldOf(f, "course").value = l.course || ""; fieldOf(f, "title").value = l.title || "";
   fieldOf(f, "publisher").value = l.publisher || "";
-  coverCandidates = [];
+  coverCandidates = []; coverShowAll = false;
   selectedCover = l.cover_url ? { url: l.cover_url, title: l.title || "", publisher: l.publisher || "", year: "", listPrice: null } : null;
   renderCoverCandidates(); renderSelectedCover();
   $("#coverStatus").textContent = selectedCover ? "지금 올라간 표지예요. 바꾸려면 다시 찾아서 골라주세요." : "";
@@ -1345,6 +1345,7 @@ function openReportForm(id) {
 }
 /* ---------- 표지 자동 찾기 (카카오 책 검색 우선, Google Books 폴백) ---------- */
 let coverCandidates = [];
+let coverShowAll = false; // 후보가 많으면 찾기 힘들어 처음 4개만 보여주고 "더 보기"로 펼친다
 let selectedCover = null; // { url, title, publisher, listPrice }
 function coverThumbUrl(raw) {
   if (!raw) return "";
@@ -1361,14 +1362,14 @@ function coverThumbUrl(raw) {
 async function searchKakaoBooks(q) {
   const key = (window.APP_CONFIG || {}).kakaoRestApiKey;
   if (!key) throw new Error("kakao key missing");
-  const res = await fetch(`https://dapi.kakao.com/v3/search/book?query=${encodeURIComponent(q)}&size=10`, {
+  const res = await fetch(`https://dapi.kakao.com/v3/search/book?query=${encodeURIComponent(q)}&size=30`, {
     headers: { Authorization: `KakaoAK ${key}` },
   });
   if (res.status === 429) { const e = new Error("quota"); e.quota = true; throw e; }
   if (!res.ok) throw new Error("kakao books " + res.status);
   const data = await res.json();
   return (data.documents || []).map((d) => ({
-    title: d.title || "", publisher: d.publisher || "",
+    title: d.title || "", publisher: d.publisher || "", authors: (d.authors || []).join(", "),
     year: String(d.datetime || "").slice(0, 4),
     url: coverThumbUrl(d.thumbnail || ""),
     listPrice: d.price > 0 ? Math.round(d.price) : null,
@@ -1383,7 +1384,7 @@ async function searchGoogleBooks(q) {
     const v = it.volumeInfo || {};
     const lp = (it.saleInfo || {}).listPrice || {};
     return {
-      title: v.title || "", publisher: v.publisher || "",
+      title: v.title || "", publisher: v.publisher || "", authors: (v.authors || []).join(", "),
       year: String(v.publishedDate || "").slice(0, 4),
       url: coverThumbUrl((v.imageLinks || {}).thumbnail || (v.imageLinks || {}).smallThumbnail || ""),
       listPrice: lp.currencyCode === "KRW" && lp.amount ? Math.round(lp.amount) : null,
@@ -1391,11 +1392,11 @@ async function searchGoogleBooks(q) {
   }).filter((c) => c.url && c.title);
 }
 async function searchOpenLibrary(q) {
-  const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8&fields=title,publisher,cover_i,first_publish_year`);
+  const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8&fields=title,publisher,author_name,cover_i,first_publish_year`);
   if (!res.ok) throw new Error("open library " + res.status);
   const data = await res.json();
   return (data.docs || []).filter((d) => d.cover_i && d.title).map((d) => ({
-    title: d.title, publisher: (d.publisher || [])[0] || "",
+    title: d.title, publisher: (d.publisher || [])[0] || "", authors: (d.author_name || []).join(", "),
     year: d.first_publish_year ? String(d.first_publish_year) : "",
     url: `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`, listPrice: null,
   }));
@@ -1405,7 +1406,7 @@ async function findCoverCandidates(title, publisher) {
   let quotaHit = false;
   const add = (list) => {
     for (const c of list) {
-      const key = (c.title + "|" + c.publisher).toLowerCase();
+      const key = (c.title + "|" + c.publisher + "|" + (c.year || "")).toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key); found.push(c);
     }
@@ -1413,42 +1414,58 @@ async function findCoverCandidates(title, publisher) {
   // 1차: 카카오 책 검색 (한국 책 표지·정가가 잘 나옴)
   const kakaoQueries = publisher ? [`${title} ${publisher}`, title] : [title];
   for (const q of kakaoQueries) {
-    if (found.length >= 4) break;
+    if (found.length >= 12) break;
     try { add(await searchKakaoBooks(q)); }
     catch (e) { if (e.quota) quotaHit = true; break; }
   }
   // 2차 폴백: Google Books → Open Library
-  if (found.length < 2) {
+  if (found.length < 4) {
     const queries = [];
     if (publisher) queries.push(`intitle:${title} inpublisher:${publisher}`, `${title} ${publisher}`);
     queries.push(`intitle:${title}`, title);
     for (const q of queries) {
-      if (found.length >= 4) break;
+      if (found.length >= 12) break;
       try { add(await searchGoogleBooks(q)); }
       catch (e) { if (e.quota) { quotaHit = true; break; } }
     }
   }
-  if (found.length < 2) {
+  if (found.length < 4) {
     try { add(await searchOpenLibrary(publisher ? `${title} ${publisher}` : title)); } catch (_) {}
   }
   const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
+  const nt = norm(title);
   found.sort((a, b) => {
-    const score = (c) => (norm(c.title) === norm(title) ? 2 : norm(c.title).includes(norm(title)) ? 1 : 0)
-      + (publisher && norm(c.publisher).includes(norm(publisher)) ? 2 : 0);
+    const score = (c) => {
+      const ct = norm(c.title);
+      const base = ct === nt ? 100 : ct.startsWith(nt) ? 60 : ct.includes(nt) ? 30 : 0;
+      return base - Math.abs(ct.length - nt.length)
+        + (publisher && norm(c.publisher).includes(norm(publisher)) ? 50 : 0)
+        + Math.min(9, Math.max(0, (parseInt(c.year, 10) || 2000) - 2000) / 3);
+    };
     return score(b) - score(a);
   });
-  return { candidates: found.slice(0, 4), quotaHit };
+  return { candidates: found.slice(0, 12), quotaHit };
 }
 function renderCoverCandidates() {
   const box = $("#coverCandidates");
-  box.innerHTML = coverCandidates.map((c, i) => `
+  const visible = coverShowAll ? coverCandidates : coverCandidates.slice(0, 4);
+  const hiddenCount = coverCandidates.length - visible.length;
+  box.innerHTML = visible.map((c) => {
+    const i = coverCandidates.indexOf(c);
+    return `
     <button class="cover-cand ${selectedCover && selectedCover.url === c.url ? "active" : ""}"
       type="button" role="radio" aria-checked="${selectedCover && selectedCover.url === c.url}"
       data-cover-idx="${i}">
       <img src="${esc(c.url)}" alt="" loading="lazy" onerror="this.closest('.cover-cand').remove()" />
       <strong>${esc(c.title)}</strong>
       <span>${esc([c.publisher, c.year].filter(Boolean).join(" · ") || "출판사 정보 없음")}</span>
-    </button>`).join("");
+      ${c.authors ? `<span>${esc(c.authors)}</span>` : ""}
+    </button>`;
+  }).join("") + (hiddenCount > 0
+    ? `<button class="cover-more-btn" type="button" data-cover-more>후보 ${hiddenCount}개 더 보기</button>`
+    : coverShowAll && coverCandidates.length > 4
+      ? `<button class="cover-more-btn" type="button" data-cover-less>후보 접기</button>`
+      : "");
 }
 function renderSelectedCover() {
   const box = $("#coverSelected");
@@ -1470,7 +1487,7 @@ function pickCover(c) {
   $("#coverStatus").textContent = "이 표지로 올려요. 실물 사진을 같이 올리면 실물 사진이 먼저 보여요.";
 }
 function clearCover() {
-  selectedCover = null; coverCandidates = [];
+  selectedCover = null; coverCandidates = []; coverShowAll = false;
   renderCoverCandidates(); renderSelectedCover();
   $("#coverStatus").textContent = "";
 }
@@ -1490,9 +1507,12 @@ async function onCoverSearch() {
   try {
     const { candidates, quotaHit } = await findCoverCandidates(title, publisher);
     coverCandidates = candidates;
+    coverShowAll = false;
     renderCoverCandidates();
     if (candidates.length) {
-      status.textContent = `표지 후보 ${candidates.length}개를 찾았어요. 내 책과 같은 걸 골라주세요.`;
+      status.textContent = candidates.length > 4
+        ? `표지 후보 ${candidates.length}개를 찾았어요. 먼저 4개를 보여드릴게요. 맞는 게 없으면 "더 보기"를 눌러주세요.`
+        : `표지 후보 ${candidates.length}개를 찾았어요. 내 책과 같은 걸 골라주세요.`;
     } else if (quotaHit) {
       status.textContent = "지금 표지 검색이 잠시 막혔어요(검색 한도). 잠시 뒤 다시 누르거나, 아래 실물 사진을 올려주세요. 표지가 없어도 매물은 올라가요.";
     } else {
@@ -2607,6 +2627,8 @@ function initEvents() {
   const sellForm = $("#sellForm");
   $("#coverSearchBtn").addEventListener("click", onCoverSearch);
   $("#coverCandidates").addEventListener("click", (e) => {
+    if (e.target.closest("[data-cover-more]")) { coverShowAll = true; renderCoverCandidates(); return; }
+    if (e.target.closest("[data-cover-less]")) { coverShowAll = false; renderCoverCandidates(); return; }
     const b = e.target.closest("[data-cover-idx]");
     if (b) pickCover(coverCandidates[Number(b.dataset.coverIdx)]);
   });
