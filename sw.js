@@ -1,5 +1,5 @@
 /* 배재북장 서비스 워커 — 앱 셸은 네트워크 우선(배포 즉시 반영), 오프라인이면 캐시 */
-const CACHE = "baejae-bookjang-v4";
+const CACHE = "baejae-bookjang-v5";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/config.js", "/pwa.js", "/push.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

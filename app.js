@@ -111,7 +111,7 @@ const nowIso = () => new Date().toISOString();
 const fieldOf = (form, name) => form.elements.namedItem(name);
 
 /* ---------- 사용자 프로필 (온보딩에서 입력, localStorage 저장) ----------
-   이메일은 받지 않는다. 닉네임·학과·학년·전화번호만 적고,
+   이메일은 받지 않는다. 닉네임·학과·학년만 적고 전화번호는 선택이며,
    전화번호는 거래방에서만 상대에게 보여준다 (매물 카드/상세 비공개).
    email은 예전 저장값 호환용으로만 남겨 둔다. */
 const ACTOR_DEFAULTS = {
@@ -379,9 +379,13 @@ function renderMarket() {
   const empty = $("#emptyMarket");
   empty.classList.toggle("hidden", arr.length > 0);
   if (!arr.length && query) {
-    empty.innerHTML = `<p class="empty-title">'${esc(query)}' 매물이 없어요</p>
-      <p>구해요에 올려두면 가진 사람이 보고 팔 수 있어요.</p>
-      <button class="primary-btn" data-want-from-search type="button">구해요 올리기</button>`;
+    empty.innerHTML = `<div class="want-alert-card">
+      <p class="empty-title">'${esc(query)}' 매물이 아직 없어요</p>
+      <p class="want-alert-lead">이 책 올라오면 알림 받을래요?</p>
+      <p>구해요에 올려두고 폰 알림을 켜면, 같은 책이 올라오는 순간 바로 알려드려요. 매일 들어와서 확인할 필요가 없어요.</p>
+      <button class="primary-btn full want-alert-btn" data-want-from-search type="button">🔔 올라오면 알림 받기</button>
+      <p class="small-text">전화번호는 필요 없어요. 닉네임·학과·학년만으로 시작해요.</p>
+    </div>`;
   } else if (!arr.length) {
     empty.innerHTML = `<p class="empty-title">아직 매물이 없어요</p>
       <p>종강한 책부터 첫 매물로 올려보세요. 같은 강의를 듣는 후배가 바로 찾을 수 있어요.</p>
@@ -778,6 +782,14 @@ function openTrade(id) {
       <p class="meta-line">${isBuyer ? "구매" : "판매"} / 상대 ${esc(isBuyer ? r.seller_nickname : r.buyer_nickname)}${(isBuyer ? r.seller_meta : r.buyer_meta) ? " · " + esc(isBuyer ? r.seller_meta : r.buyer_meta) : ""}</p>
       <p class="meta-line">내 프로필 ${esc(actor.nickname)}${profileMeta() ? " · " + esc(profileMeta()) : ""}</p>
       <p class="meta-line" id="tradePhoneLine">상대 전화번호를 불러오는 중이에요…</p>
+      ${!actor.phone && ["accepted", "paid", "dropped", "disputed"].includes(r.status) ? `
+      <form id="tradePhoneForm" class="notice" style="margin:8px 0">
+        <p class="small-text" style="margin:0 0 8px"><b>비상 연락용 전화번호 (선택)</b><br>책을 못 찾거나 문제가 생겼을 때만 이 거래방에서 상대에게 보여요. 안 적어도 거래는 그대로 진행돼요.</p>
+        <div class="form-grid">
+          <label class="field">전화번호<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-1234-5678" /></label>
+          <button class="secondary-btn" type="submit" style="align-self:end">적어두기</button>
+        </div>
+      </form>` : ""}
     <p class="meta-line">${won(r.offer_price)} / 지정 장소 ${esc(r.place || "협의")}</p>
       ${deadlineLabel(r) ? `<p class="trade-todo">⏰ ${esc(deadlineLabel(r))}</p>` : ""}
     </div>
@@ -797,6 +809,15 @@ function openTrade(id) {
   const wrap = $("#chatWrap");
   if (wrap) wrap.scrollTop = wrap.scrollHeight;
   loadCounterpartPhone(r, isBuyer);
+  const tradePhoneForm = document.getElementById("tradePhoneForm");
+  if (tradePhoneForm) tradePhoneForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = formatPhone(String(new FormData(e.target).get("phone") || ""));
+    if (!validPhone(v)) { toast("전화번호는 숫자 10~11자리로 적어주세요"); return; }
+    actor.phone = v; saveActor(); syncProfile();
+    toast("전화번호를 적어뒀어요. 이 거래방에서만 상대에게 보여요");
+    openTrade(r.id);
+  });
 
   $("#chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -951,6 +972,88 @@ function openDropForm(r) {
 }
 
 /* ---------- 구해요 / 프로필 ---------- */
+/* ---------- 책이 없을 때 알림으로 붙잡기 ----------
+   빈 검색/스캔 무매칭에서 구해요 등록 + 웹푸시 구독을 한 흐름으로 잇는다.
+   온보딩 전이면 이 시트 안에서 닉네임·학과·학년만 최소로 받는다 (전화번호 없음).
+   새 매물이 올라오면 판매 등록 시 want_match 푸시가 구해요 작성자에게 간다. */
+function openWantAlert(prefill) {
+  const needProfile = !actor.onboarded;
+  openSheet("올라오면 알림 받기", `<form id="wantAlertForm" class="form-card">
+    <div class="want-alert-hero">
+      <p class="want-alert-lead">이 책 올라오면<br>알림 받을래요?</p>
+      <p>구해요에 올려두고 폰 알림을 켜면, 같은 책이 올라오는 순간 바로 알려드려요.</p>
+    </div>
+    <label class="field">강의명 <em class="req">필수</em>
+      <input name="course" required value="${esc(prefill?.course || "")}" placeholder="예: 식품미생물학" /></label>
+    <label class="field">책 제목 <em class="req">필수</em>
+      <input name="title" required value="${esc(prefill?.title || "")}" placeholder="예: 식품미생물학" /></label>
+    <label class="field">희망 가격 이하(원) <small class="optional">선택</small>
+      <input name="maxPrice" type="number" inputmode="numeric" min="0" step="500" placeholder="비우면 가격 상관없이 알려줘요" /></label>
+    ${needProfile ? `
+    <div class="notice safe" style="margin:0">처음이라 프로필만 최소로 만들게요. <b>전화번호는 필요 없어요.</b></div>
+    <label class="field">닉네임 <em class="req">필수</em>
+      <input name="nick" required maxlength="10" placeholder="예: 책장지기" autocomplete="off" /></label>
+    <div class="form-grid">
+      <label class="field">학과 <em class="req">필수</em>
+        <select name="dept">${deptOptionsHTML("")}</select></label>
+      <label class="field">학년 <em class="req">필수</em>
+        <select name="gradeYear"><option value="">학년을 골라주세요</option>${OB_GRADES.map((g) => `<option>${g}</option>`).join("")}</select></label>
+    </div>` : ""}
+    <button class="primary-btn full want-alert-btn" type="submit">🔔 구해요 올리고 알림 받기</button>
+    <p class="small-text">알림은 이 책이 올라올 때만 와요. 아이폰은 홈 화면에 추가한 배재북장에서 켤 수 있어요.</p>
+  </form>`);
+  $("#wantAlertForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("[type=submit]");
+    const fd = new FormData(e.target);
+    const course = String(fd.get("course") || "").trim();
+    const title = String(fd.get("title") || "").trim();
+    if (!course || !title) { toast("강의명과 책 제목을 적어주세요"); return; }
+    if (needProfile) {
+      const nick = String(fd.get("nick") || "").trim();
+      const dept = String(fd.get("dept") || "").trim();
+      const gradeYear = String(fd.get("gradeYear") || "").trim();
+      if (nick.length < 2 || nick.length > 10) { toast("닉네임은 2~10자로 적어주세요"); return; }
+      if (!dept || !gradeYear) { toast("학과와 학년을 골라주세요"); return; }
+      actor = { ...actor, nickname: nick, dept, gradeYear, onboarded: true, guest: false };
+      saveActor(); syncProfile(); renderAll();
+    }
+    const dup = wants.some((w) => w.buyer_id === actor.id && !w.is_example
+      && normName(w.course) === normName(course) && normName(w.title) === normName(title));
+    setBusy(btn, true, "올리는 중…");
+    try {
+      if (!dup) {
+        const row = await dbInsert("wants", {
+          course, title,
+          max_price: Number(fd.get("maxPrice")) || null, note: "",
+          buyer_id: actor.id, buyer_nickname: actor.nickname,
+          buyer_meta: profileMeta(),
+        });
+        if (useSupabase) wants.unshift(row);
+      }
+      renderWants();
+      const st = window.BBM_PUSH?.status();
+      if (st === "granted") {
+        await window.BBM_PUSH.ensureSubscription();
+        openSheet("알림 신청 완료", `<div class="want-alert-done">
+          <p class="want-alert-lead">좋아요, 올려뒀어요 🔔</p>
+          <p>‘${esc(title)}’이(가) 올라오면 폰으로 바로 알려드릴게요.</p>
+          <button class="primary-btn full" data-close-sheet type="button">장터로 돌아가기</button></div>`);
+      } else {
+        openSheet("알림 신청 완료", `<div class="want-alert-done">
+          <p class="want-alert-lead">구해요는 올려뒀어요</p>
+          <p>마지막으로 폰 알림만 켜면, ‘${esc(title)}’이(가) 올라오는 순간 바로 알려드려요.</p>
+          <button class="primary-btn full want-alert-btn" id="wantAlertPushBtn" type="button">🔔 폰 알림 켜기</button>
+          <button class="secondary-btn full" data-close-sheet type="button" style="margin-top:8px">나중에 할게요</button></div>`);
+        $("#wantAlertPushBtn").addEventListener("click", async (ev) => {
+          setBusy(ev.target, true, "켜는 중…");
+          await window.BBM_PUSH?.enable();
+          closeSheet();
+        });
+      }
+    } catch (err) { console.error(err); toast("등록에 실패했어요"); setBusy(btn, false); }
+  });
+}
 function openWantForm(prefill) {
   if (!requireOnboarded("구해요 올리기")) return;
   openSheet("구해요 올리기", `<form id="wantForm" class="form-card">
@@ -1069,7 +1172,7 @@ function openNotifications() {
   saveNotifications(); renderNotifyBadge();
 }
 /* ---------- 첫 방문 온보딩 ----------
-   닉네임·학과·학년·전화번호를 한 화면에서 받는다.
+   닉네임·학과·학년을 한 화면에서 받고, 전화번호는 선택 입력이다.
    완료하면 actor.onboarded=true로 저장돼 다음 방문부터 안 뜬다.
    둘러보기(게스트)로 건너뛰면 actor.guest=true로 저장돼 역시 다시 안 뜨고,
    구매 신청/책 팔기/구해요를 누를 때 온보딩이 다시 열린다.
@@ -1154,7 +1257,7 @@ function obCheckProfile() {
   else if (nick.length > 10) { nickMsg.textContent = `닉네임은 10자까지 쓸 수 있어요. ${nick.length - 10}자 줄여주세요.`; nickMsg.className = "ob-msg err"; }
   else { nickMsg.textContent = "✓ 쓸 수 있는 닉네임이에요."; nickMsg.className = "ob-msg ok"; }
   const phone = $("#obPhoneInput").value.trim();
-  const phoneOk = validPhone(phone);
+  const phoneOk = !phone || validPhone(phone); /* 전화번호는 선택 입력 */
   $("#obPhoneInput").classList.toggle("invalid", Boolean(phone) && !phoneOk);
   $("#obPhoneInput").classList.toggle("valid", phoneOk);
   const ok = nickOk && Boolean(dept) && Boolean(obState.gradeYear) && phoneOk;
@@ -1165,7 +1268,7 @@ function obCheckProfile() {
     msg.textContent = !dept && !obState.gradeYear ? "학과와 학년을 골라주세요."
       : !dept ? "학과를 골라주세요."
       : !obState.gradeYear ? "학년을 골라주세요."
-      : "전화번호는 숫자 10~11자리로 적어주세요. 예: 010-1234-5678";
+      : "전화번호를 적으려면 숫자 10~11자리로 적어주세요. 비워둬도 돼요";
     msg.className = "ob-msg err";
   }
   $("#obTrustName").textContent = nick || "닉네임";
@@ -1189,7 +1292,7 @@ function obFinish() {
   saveActor(); syncProfile(); renderAll();
   $("#obCardName").textContent = actor.nickname;
   $("#obCardMeta").textContent = profileMeta();
-  $("#obCardPhone").textContent = `${formatPhone(actor.phone)} (전화번호는 거래방에서만 상대에게 보여요)`;
+  $("#obCardPhone").textContent = actor.phone ? `${formatPhone(actor.phone)} (전화번호는 거래방에서만 상대에게 보여요)` : "전화번호는 안 적었어요. 거래가 확정되면 거래방에서 선택으로 적을 수 있어요";
   $("#obCardInterests").innerHTML = actor.interests.length
     ? actor.interests.map((label) => `<span>${esc(label)}</span>`).join("")
     : "<span>관심 설정은 나중에 해도 돼요</span>";
@@ -1611,8 +1714,10 @@ function renderScanResults() {
       <span class="${found.length ? "" : "none"}">${found.length ? `매물 ${found.length}권` : "매물 없음"}</span></div>
       ${found.length
         ? `<div class="scan-grid">${found.map(listingCard).join("")}</div>`
-        : `<p class="scan-none">아직 이 강의 책이 장터에 없어요.
-            <button class="text-btn" data-scan-want="${i}" type="button">구해요에 올려두기</button></p>`}
+        : `<div class="want-alert-card scan">
+            <p class="want-alert-lead">아직 이 강의 책이 없어요. 올라오면 알림 받을래요?</p>
+            <button class="primary-btn full want-alert-btn" data-scan-want="${i}" type="button">🔔 올라오면 알림 받기</button>
+          </div>`}
     </div>`;
   }).join("");
 }
@@ -1712,7 +1817,7 @@ function initScan() {
     const want = e.target.closest("[data-scan-want]");
     if (want) {
       const c = scanCourses[Number(want.dataset.scanWant)];
-      if (c) openWantForm({ course: c.course, title: c.bookTitle || knownBooksFor(c)[0] || c.course });
+      if (c) openWantAlert({ course: c.course, title: c.bookTitle || knownBooksFor(c)[0] || c.course });
     }
   });
   document.getElementById("scanCard").addEventListener("keydown", (e) => {
@@ -2583,6 +2688,7 @@ function initEvents() {
     if (buy) return openBuyForm(buy.dataset.buy);
     const trade = e.target.closest("[data-open-trade]");
     if (trade) return openTrade(trade.dataset.openTrade);
+    if (e.target.closest("[data-close-sheet]")) { closeSheet(); return; }
     if (e.target.closest("[data-go-trades]")) { closeSheet(); return switchTab("trades"); }
     if (e.target.closest("[data-go-sell-scan]")) {
       switchTab("sell");
@@ -2595,7 +2701,7 @@ function initEvents() {
       return;
     }
     if (e.target.closest("[data-go-sell]")) return switchTab("sell");
-    if (e.target.closest("[data-want-from-search]")) return openWantForm({ course: query, title: query });
+    if (e.target.closest("[data-want-from-search]")) return openWantAlert({ course: query, title: query });
     const wantSell = e.target.closest("[data-want-sell]");
     if (wantSell) {
       const w = wants.find((x) => x.id === wantSell.dataset.wantSell);

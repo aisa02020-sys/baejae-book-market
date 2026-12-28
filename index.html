@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;800;900&display=swap" />
-  <link rel="stylesheet" href="./styles.css?v=20261227a" />
+  <link rel="stylesheet" href="./styles.css?v=20261229a" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js?v=20261227a"></script>
 </head>
@@ -400,7 +400,7 @@
           <div class="ob-book ob-b3"><div class="ob-pub">교양</div><div class="ob-ttl">대학<br>글쓰기</div></div>
         </div>
         <div class="ob-how">
-          <div><span class="ob-n">一</span><span>닉네임·학과·학년·전화번호만 적으면 바로 시작할 수 있어요. 인증번호는 없어요.</span></div>
+          <div><span class="ob-n">一</span><span>닉네임·학과·학년만 적으면 바로 시작할 수 있어요. 전화번호·인증번호는 필요 없어요.</span></div>
           <div><span class="ob-n">二</span><span>구매 신청이 수락되면 거래방에서만 계좌를 안내받아 직접 이체해요.</span></div>
           <div><span class="ob-n">三</span><span>지정 장소에 책을 두고 사진으로 인증하면 끝. 만날 필요가 없어요.</span></div>
         </div>
@@ -413,8 +413,8 @@
 
 
       <section class="ob-screen" data-ob-screen="profile" aria-label="프로필 만들기">
-        <h1 class="ob-h1 ob-h1-mt">닉네임과 전화번호를<br>적어주세요</h1>
-        <p class="ob-lead">실명은 안 보여요. 닉네임과 학과·학년만 거래 상대에게 보이고, 전화번호는 거래방에서만 상대에게 보여요.</p>
+        <h1 class="ob-h1 ob-h1-mt">닉네임만<br>적어주세요</h1>
+        <p class="ob-lead">실명은 안 보여요. 닉네임과 학과·학년만 거래 상대에게 보여요. 전화번호는 선택이고, 적으면 거래방에서만 상대에게 보여요.</p>
         <label class="field ob-field"><span>닉네임 <em class="req">필수</em><span class="ob-count" id="obNickCount">0/10</span></span>
           <input id="obNickInput" type="text" maxlength="12" autocomplete="off" placeholder="예: 책장지기" />
           <small class="field-hint">2~10자로 적어주세요. 나중에 바꿀 수 있어요.</small>
@@ -434,9 +434,9 @@
             <button class="choice" data-ob-grade="대학원" type="button" role="radio" aria-checked="false">대학원</button>
           </div>
         </div>
-        <label class="field ob-field">전화번호 <em class="req">필수</em>
+        <label class="field ob-field">전화번호 <small class="optional">선택</small>
           <input id="obPhoneInput" type="tel" inputmode="tel" autocomplete="tel" placeholder="예: 010-1234-5678" />
-          <small class="field-hint">매물 화면에는 공개되지 않아요. 책을 못 찾거나 문제가 생겼을 때 거래 상대만 볼 수 있어요.</small>
+          <small class="field-hint">비워둬도 거래할 수 있어요. 적어두면 책을 못 찾거나 문제가 생겼을 때 거래 상대만 볼 수 있어요. 거래가 확정된 뒤 거래방에서 적어도 돼요.</small>
         </label>
         <p class="ob-msg" id="obProfileMsg" aria-live="polite"></p>
         <div class="ob-trust" aria-label="거래 화면에 보이는 모습 미리보기">
@@ -483,7 +483,7 @@
           <div class="ob-p-interests" id="obCardInterests"></div>
           <div class="ob-p-email" id="obCardPhone"></div>
         </div>
-        <div class="notice safe ob-notice"><b>계좌번호는 아직 받지 않았어요.</b> 책을 팔게 되면 그때 거래방에서만 안내하면 돼요. 전화번호도 거래방에서만 상대에게 보여요.</div>
+        <div class="notice safe ob-notice"><b>계좌번호는 아직 받지 않았어요.</b> 책을 팔게 되면 그때 거래방에서만 안내하면 돼요. 전화번호는 선택이고, 적으면 거래방에서만 상대에게 보여요.</div>
         <div class="ob-actions">
           <button class="primary-btn full" id="obHomeBtn" type="button">홈으로 가기</button>
         </div>
@@ -493,7 +493,7 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./app.js?v=20261227a"></script>
+  <script src="./app.js?v=20261229a"></script>
   <script src="./pwa.js?v=20261224b"></script>
   <script src="./push.js?v=20261227a"></script>
 </body>
