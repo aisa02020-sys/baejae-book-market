@@ -154,6 +154,8 @@ const useSupabase = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && window.sup
 const sb = useSupabase ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 
 let listings = [], wants = [], requests = [], messages = [];
+/* 신뢰 표시 집계용: 완료된 거래와 후기 (판매자별 거래 횟수·후기 요약 계산) */
+let completedTrades = [], allReviews = [];
 let favorites = new Set(JSON.parse(localStorage.getItem("bbm_favs") || "[]"));
 let category = "all", sortBy = "latest", query = "", currentTab = "market", tradeFilter = "all";
 let openRequestId = null;
@@ -201,13 +203,17 @@ function saveDemo() {
 
 async function loadAll() {
   if (useSupabase) {
-    const [l, w, r] = await Promise.all([
+    const [l, w, r, done, rev] = await Promise.all([
       sb.from("listings").select("*").order("created_at", { ascending: false }),
       sb.from("wants").select("*").order("created_at", { ascending: false }),
       sb.from("requests").select("*").or(`buyer_id.eq.${actor.id},seller_id.eq.${actor.id}`).order("created_at", { ascending: false }),
+      sb.from("requests").select("id,seller_id,status").eq("status", "completed"),
+      sb.from("reviews").select("id,seller_id,rating,body,created_at").order("created_at", { ascending: false }),
     ]);
     if (l.error) throw l.error;
     listings = l.data || []; wants = w.data || []; requests = r.data || [];
+    completedTrades = done.error ? [] : (done.data || []);
+    allReviews = rev.error ? [] : (rev.data || []);
     if (requests.length) {
       const m = await sb.from("messages").select("*").in("request_id", requests.map((x) => x.id)).order("created_at", { ascending: true });
       messages = m.data || [];
@@ -217,6 +223,9 @@ async function loadAll() {
   } else {
     const demo = loadDemo();
     listings = demo.listings; wants = demo.wants; requests = demo.requests; messages = demo.messages;
+    completedTrades = requests.filter((x) => x.status === "completed");
+    allReviews = requests.filter((x) => x.review_rating)
+      .map((x) => ({ id: x.id, seller_id: x.seller_id, rating: x.review_rating, body: x.review_text || "", created_at: x.created_at }));
   }
 }
 
@@ -323,9 +332,43 @@ function conditionTags(l) {
     return `<span class="${cls}">${esc(c)}</span>`;
   }).join("");
 }
+/* 신뢰 표시: 이름 대신 학과·학년, 실제 완료 거래 수와 후기 요약.
+   예시 매물은 예시임이 먼저 드러나게 하고, 거래·후기는 실제 데이터가 없으면 0회/없음으로 솔직하게 쓴다. */
+function sellerIdentity(l) {
+  if (l.is_example) return "예시 판매자";
+  const meta = sellerMetaOf(l);
+  if (meta) return meta;
+  const nick = (l.seller_nickname || "").trim();
+  return nick && nick !== "익명" ? nick : "배재대 학생";
+}
+function sellerReviewsOf(l) {
+  return allReviews.filter((r) => r.seller_id === l.seller_id && r.rating);
+}
 function sellerTradeCount(l) {
-  const done = requests.filter((r) => r.seller_id === l.seller_id && r.status === "completed").length;
-  return done || l.seller_trade_count || 0;
+  const seen = new Set(); let n = 0;
+  for (const r of [...completedTrades, ...requests]) {
+    if (r.seller_id === l.seller_id && r.status === "completed" && !seen.has(r.id)) { seen.add(r.id); n++; }
+  }
+  return n || (l.is_example ? (l.seller_trade_count || 0) : 0);
+}
+function sellerReviewLabel(l) {
+  const revs = sellerReviewsOf(l);
+  if (revs.length) {
+    const avg = revs.reduce((s, r) => s + Number(r.rating), 0) / revs.length;
+    return `후기 ★ ${avg.toFixed(1)} (${revs.length}개)`;
+  }
+  if (l.is_example && l.seller_rating) return `후기 ★ ${Number(l.seller_rating).toFixed(1)}`;
+  return "후기 없음";
+}
+function sellerTrustLine(l) {
+  const parts = [sellerIdentity(l)];
+  const meta = sellerMetaOf(l);
+  if (l.is_example && meta) parts.push(meta);
+  parts.push(`거래 ${sellerTradeCount(l)}회`, sellerReviewLabel(l));
+  return parts.join(" · ");
+}
+function photoTag(l) {
+  return l.photo_url ? `<span class="tag good photo-tag">실물 사진 있음</span>` : "";
 }
 function listingCard(l) {
   const pct = discountPct(l);
@@ -347,8 +390,8 @@ function listingCard(l) {
         ${l.list_price ? `<span class="list-price">${won(l.list_price)}</span>` : ""}
         ${pct ? `<span class="discount">${pct}%</span>` : ""}
       </div>
-      <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
-      <div class="seller-line"><span>${esc(l.seller_nickname || "")}${sellerMetaOf(l) ? " · " + esc(sellerMetaOf(l)) : ""}${l.seller_rating ? " · ★ " + Number(l.seller_rating).toFixed(1) : ""}${sellerTradeCount(l) ? " · 거래 " + sellerTradeCount(l) + "건" : ""}</span></div>
+      <div class="tag-row">${gradeBadge(l)}${photoTag(l)}${conditionTags(l)}</div>
+      <div class="seller-line"><span>판매자 ${esc(sellerTrustLine(l))}</span></div>
     </div>
   </article>`;
 }
@@ -559,7 +602,7 @@ function openListing(id) {
   const avg = sameCourse.length ? Math.round(sameCourse.reduce((s, x) => s + x.price, 0) / sameCourse.length) : null;
   const mine = l.seller_id === actor.id;
   const existing = requests.find((r) => r.listing_id === l.id && r.buyer_id === actor.id && !["cancelled", "refunded"].includes(r.status));
-  const sellerReviews = requests.filter((r) => r.seller_id === l.seller_id && r.review_rating);
+  const sellerReviews = sellerReviewsOf(l);
   openSheet("매물 상세", `<div class="detail">
     ${l.is_example ? `<div class="notice warn"><strong>예시 매물이에요.</strong> 화면을 보여주기 위한 샘플이라 실제로 살 수 있는 책이 아니에요. 구매 신청을 누르면 거래 흐름만 체험할 수 있어요.</div>` : ""}
     ${l.photo_url ? `<p class="meta-line">판매자가 직접 찍은 실물 사진이 먼저 보여요.</p>` : `<p class="meta-line">아직 실물 사진이 없어 출판사 표지 이미지를 보여줘요. 상태는 아래 체크를 확인하세요.</p>`}
@@ -575,7 +618,7 @@ function openListing(id) {
           ${pct ? `<span class="discount">${pct}% 할인</span>` : ""}</div>
       </div>
     </div>
-    <div class="tag-row">${gradeBadge(l)}${conditionTags(l)}</div>
+    <div class="tag-row">${gradeBadge(l)}${photoTag(l)}${conditionTags(l)}</div>
     ${l.description ? `<div class="info-card"><h3>판매자 설명</h3><p class="small-text" style="font-size:14.5px;color:var(--text)">“${esc(l.description)}”</p></div>` : ""}
     <div class="info-card"><h3>책 정보</h3>
       <div class="info-row"><span>판수</span><strong>${esc(editionLabel(l))}</strong></div>
@@ -586,13 +629,13 @@ function openListing(id) {
     </div>
     <div class="notice"><strong>판수 참고:</strong> ${l.edition ? "수업에서 쓰는 판수와 같은지 한 번 확인해보세요. 판이 다르면 과제·페이지가 다를 수 있어요." : "판매자가 판수를 적지 않았어요. 궁금하면 거래방 채팅으로 물어보세요."}</div>
     <div class="info-card"><div class="seller-row">
-      <div class="avatar">${esc((l.seller_nickname || "?").slice(0, 1))}</div>
+      <div class="avatar">${esc(sellerIdentity(l).slice(0, 1))}</div>
       <div>
-        <strong>${esc(l.seller_nickname || "")}</strong>
-        <div class="meta-line">${sellerMetaOf(l) ? esc(sellerMetaOf(l)) + " · " : ""}${l.seller_rating ? "평점 ★ " + Number(l.seller_rating).toFixed(1) : "아직 후기 없음"}${sellerTradeCount(l) ? " · 완료 거래 " + sellerTradeCount(l) + "건" : ""}</div>
+        <strong>${esc(sellerIdentity(l))}</strong>
+        <div class="meta-line">${l.is_example && sellerMetaOf(l) ? esc(sellerMetaOf(l)) + " · " : ""}거래 ${sellerTradeCount(l)}회 · ${esc(sellerReviewLabel(l))}${l.photo_url ? " · 실물 사진 있음" : ""}</div>
       </div>
     </div></div>
-    ${sellerReviews.length ? `<div class="info-card"><h3>판매자 후기</h3>${sellerReviews.slice(0, 5).map((r) => `<div class="info-row"><span>★ ${r.review_rating} · ${esc(r.buyer_nickname || "")}</span><strong>${esc(r.review_text || "")}</strong></div>`).join("")}</div>` : ""}
+    ${sellerReviews.length ? `<div class="info-card"><h3>판매자 후기</h3>${sellerReviews.slice(0, 5).map((r) => `<div class="info-row"><span>★ ${esc(r.rating)}</span><strong>${esc(r.body || "후기 내용 없음")}</strong></div>`).join("")}</div>` : ""}
     ${mine ? `<div class="info-card"><h3>내 매물 관리</h3><div class="card-actions">
         <button class="secondary-btn" data-edit-listing="${l.id}" type="button">수정</button>
         <button class="secondary-btn" data-sold-listing="${l.id}" type="button">${l.status === "sold" ? "판매중으로 되돌리기" : "판매완료로 표시"}</button>
